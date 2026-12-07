@@ -1,0 +1,765 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shop Owner Dashboard — ShopKid</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="assets/js/tailwind-config.js"></script>
+    <link rel="stylesheet" href="assets/css/app.css" />
+  </head>
+  <body class="font-body bg-[#f4f5f9]">
+    <div class="flex min-h-screen">
+      <!-- SIDEBAR -->
+      <aside
+        class="hidden lg:flex flex-col w-60 shrink-0 bg-white border-r border-black/5 fixed h-full z-20"
+      >
+        <div class="h-16 flex items-center gap-2 px-5 border-b border-black/5">
+          <span
+            class="w-8 h-8 rounded-xl bg-gradient-to-br from-brand-500 to-brand-600 grid place-items-center text-white font-bold"
+            >S</span
+          >
+          <span class="font-display text-xl"
+            >Shop<span class="text-brand-500">Kid</span></span
+          >
+          <span
+            class="ml-auto text-[9px] bg-mint-50 text-mint-700 px-1.5 py-0.5 rounded font-semibold"
+            >SELLER</span
+          >
+        </div>
+        <nav
+          id="seller-nav"
+          class="flex-1 overflow-y-auto py-3 px-2 space-y-0.5 text-sm"
+        ></nav>
+        <div class="p-3 border-t border-black/5">
+          <div class="flex items-center gap-2 bg-cream rounded-xl p-2">
+            <img
+              src="assets/images/log.png"
+              class="w-9 h-9 rounded-lg object-cover"
+            />
+            <div class="min-w-0">
+              <p class="text-xs font-semibold truncate">Little Bloom</p>
+              <p class="text-[10px] text-gray-500">Priya S. · Owner</p>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- MAIN -->
+      <div class="flex-1 lg:ml-60">
+        <!-- TOP BAR -->
+        <header
+          class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-black/5 h-16 flex items-center gap-3 px-4"
+        >
+          <button
+            onclick="document.getElementById('mnav').classList.toggle('hidden')"
+            class="lg:hidden p-2 rounded-lg hover:bg-cream"
+          >
+            ☰
+          </button>
+          <div>
+            <p class="text-[11px] text-gray-400 leading-none">Signed in as</p>
+            <p class="font-semibold text-sm leading-tight">
+              Little Bloom Boutique <span class="text-mint-500 text-xs">✓</span>
+            </p>
+          </div>
+          <div class="ml-auto flex items-center gap-2">
+            <div
+              class="hidden md:flex items-center gap-2 bg-cream rounded-full px-3 py-2 w-56"
+            >
+              <span class="text-gray-400">🔍</span
+              ><input
+                placeholder="Search orders, products…"
+                class="bg-transparent text-sm outline-none w-full"
+              />
+            </div>
+            <button
+              class="relative w-9 h-9 rounded-full hover:bg-cream grid place-items-center"
+              title="Notifications"
+            >
+              🔔<span
+                class="absolute top-1 right-1.5 w-2 h-2 bg-brand-500 rounded-full"
+              ></span>
+            </button>
+            <select
+              onchange="if (this.value) location.href = this.value;"
+              class="text-xs font-semibold bg-ink text-white rounded-full px-3 py-2 outline-none"
+            >
+              <option value="index.html">🛍️ Customer</option>
+              <option value="seller.html" selected>🏬 Shop Owner</option>
+              <option value="pos.html">🧾 POS</option>
+              <option value="admin.html">⚙️ Admin</option>
+            </select>
+          </div>
+        </header>
+        <!-- mobile nav -->
+        <nav
+          id="mnav"
+          class="hidden lg:hidden bg-white border-b border-black/5 p-2 grid grid-cols-3 gap-1 text-xs"
+        ></nav>
+
+        <main
+          id="seller-body"
+          class="p-4 md:p-6 max-w-7xl mx-auto fade-in"
+        ></main>
+      </div>
+    </div>
+
+    <!-- modal root -->
+    <div id="modal-root"></div>
+
+    <script src="assets/js/data.js"></script>
+    <script src="assets/js/layout.js"></script>
+    <script>
+      const { DASHBOARD, SHOP_ORDERS, EXPENSES, PRODUCTS, formatINR } =
+        window.SHOPKID;
+
+      const NAV = [
+        ["overview", "Overview", "📊"],
+        ["orders", "Orders", "📦"],
+        ["products", "Products", "👗"],
+        ["inventory", "Inventory", "🏷️"],
+        ["customers", "Customers", "👥"],
+        ["earnings", "Earnings", "💰"],
+        ["expenses", "Expenses", "🧾"],
+        ["reports", "Reports", "📈"],
+        ["promotions", "Promotions", "🎁"],
+        ["profile", "Shop Profile", "🏬"],
+        ["staff", "Staff", "🧑‍💼"],
+        ["settings", "Settings", "⚙️"],
+      ];
+      let view = "overview";
+      let products = PRODUCTS.filter((p) => p.shopId === "s1").map((p, i) => ({
+        ...p,
+        sku: "LB-" + (1001 + i),
+        stock: [12, 5, 3, 20, 8, 15][i] ?? 10,
+        status:
+          ["Active", "Active", "Active", "Active", "Active", "Low stock"][i] ??
+          "Active",
+        views: [320, 210, 150, 180, 260, 90][i] ?? 100,
+        sold: [45, 32, 18, 40, 22, 12][i] ?? 10,
+        cost: Math.round(p.price * 0.6),
+      }));
+      let orders = SHOP_ORDERS.map((o) => ({ ...o }));
+
+      /* nav render */
+      function navHTML() {
+        return (
+          NAV.map(
+            ([k, label, icon]) => `
+      <button onclick="setView('${k}')" data-nav="${k}" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl ${k === "overview" ? "bg-brand-50 text-brand-700 font-semibold" : "text-gray-600 hover:bg-cream"}">
+        <span>${icon}</span><span>${label}</span>
+        ${k === "orders" ? '<span class="ml-auto text-[10px] bg-brand-500 text-white px-1.5 rounded-full">7</span>' : ""}
+        ${k === "inventory" ? '<span class="ml-auto text-[10px] bg-amber-100 text-amber-700 px-1.5 rounded-full">3</span>' : ""}
+      </button>`,
+          ).join("") +
+          `
+      <a href="pos.html" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-gray-600 hover:bg-cream"><span>🧾</span><span>POS / Billing</span><span class="ml-auto text-[10px] text-gray-400">↗</span></a>`
+        );
+      }
+      document.getElementById("seller-nav").innerHTML = navHTML();
+      document.getElementById("mnav").innerHTML = NAV.map(
+        ([k, label, icon]) =>
+          `<button onclick="setView('${k}')" class="px-2 py-2 rounded-lg hover:bg-cream text-left">${icon} ${label}</button>`,
+      ).join("");
+
+      function setView(v) {
+        view = v;
+        document.querySelectorAll("[data-nav]").forEach((b) => {
+          const on = b.dataset.nav === v;
+          b.classList.toggle("bg-brand-50", on);
+          b.classList.toggle("text-brand-700", on);
+          b.classList.toggle("font-semibold", on);
+          b.classList.toggle("text-gray-600", !on);
+        });
+        document.getElementById("mnav").classList.add("hidden");
+        render();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+
+      /* helpers */
+      const statusColor = {
+        New: "bg-brand-50 text-brand-700",
+        Accepted: "bg-blue-50 text-blue-700",
+        Processing: "bg-amber-50 text-amber-700",
+        Packed: "bg-purple-50 text-purple-700",
+        "Ready for pickup": "bg-mint-50 text-mint-700",
+        Shipped: "bg-indigo-50 text-indigo-700",
+        Delivered: "bg-mint-50 text-mint-700",
+        Cancelled: "bg-gray-100 text-gray-500",
+        "Low stock": "bg-amber-50 text-amber-700",
+        Active: "bg-mint-50 text-mint-700",
+      };
+      function card(label, value, sub, icon, accent) {
+        return `<div class="bg-white rounded-2xl p-4 ring-1 ring-black/5">
+      <div class="flex items-center justify-between"><p class="text-xs text-gray-500">${label}</p><span class="w-8 h-8 rounded-lg grid place-items-center text-sm ${accent || "bg-cream"}">${icon}</span></div>
+      <p class="text-2xl font-bold mt-1">${value}</p>
+      <p class="text-[11px] text-gray-400 mt-0.5">${sub}</p>
+    </div>`;
+      }
+
+      /* ============ VIEWS ============ */
+      function viewOverview() {
+        const daily = [12, 18, 9, 22, 16, 25, 18];
+        const max = Math.max(...daily);
+        const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        return `
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div><h1 class="font-display text-2xl">Overview</h1><p class="text-sm text-gray-500">Here's how your shop is doing · sample data</p></div>
+        <select class="text-sm bg-white ring-1 ring-black/5 rounded-full px-3 py-2"><option>Today</option><option>Last 7 days</option><option>Last 30 days</option><option>This month</option><option>Custom range</option></select>
+      </div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+        ${card("Today's sales", formatINR(DASHBOARD.todaySales), "+12% vs yesterday", "💵", "bg-mint-50")}
+        ${card("Monthly sales", formatINR(DASHBOARD.monthSales), "December 2025", "📈", "bg-brand-50")}
+        ${card("New online orders", DASHBOARD.newOrders, "2 need attention", "📦", "bg-amber-50")}
+        ${card("Pending settlement", formatINR(DASHBOARD.pendingSettlement), "Next payout 10 Dec", "⏳", "bg-purple-50")}
+      </div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+        ${card("Online sales", formatINR(DASHBOARD.onlineSales), "62% of total", "🌐")}
+        ${card("In-store / POS", formatINR(DASHBOARD.offlineSales), "38% of total", "🏬")}
+        ${card("Awaiting packing", DASHBOARD.awaitingPacking, "orders", "📮")}
+        ${card("Low-stock products", DASHBOARD.lowStock, "reorder soon", "⚠️")}
+      </div>
+
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-white rounded-2xl ring-1 ring-black/5 p-5">
+          <div class="flex items-center justify-between mb-4"><h3 class="font-semibold">Sales this week</h3><span class="text-xs text-gray-400">Online + in-store</span></div>
+          <div class="flex items-end gap-3 h-44">
+            ${daily.map((v, i) => `<div class="flex-1 flex flex-col items-center gap-1"><div class="w-full bg-gradient-to-t from-brand-400 to-brand-300 rounded-t-lg" style="height:${(v / max) * 140}px"></div><span class="text-[10px] text-gray-400">${days[i]}</span></div>`).join("")}
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl ring-1 ring-black/5 p-5">
+          <h3 class="font-semibold mb-4">Online vs in-store</h3>
+          <div class="space-y-4">
+            <div><div class="flex justify-between text-xs mb-1"><span>Online</span><span class="font-semibold">62%</span></div><div class="h-3 bg-gray-100 rounded-full"><div class="h-3 bg-brand-400 rounded-full" style="width:62%"></div></div></div>
+            <div><div class="flex justify-between text-xs mb-1"><span>In-store (POS)</span><span class="font-semibold">38%</span></div><div class="h-3 bg-gray-100 rounded-full"><div class="h-3 bg-mint-400 rounded-full" style="width:38%"></div></div></div>
+          </div>
+          <div class="mt-5 pt-4 border-t border-gray-100">
+            <p class="text-xs text-gray-500 mb-2">Top-selling products</p>
+            ${products
+              .slice(0, 3)
+              .map(
+                (p) =>
+                  `<div class="flex items-center gap-2 py-1"><img src="${p.image}" class="w-7 h-7 rounded object-cover"><span class="text-xs flex-1 truncate">${p.name}</span><span class="text-xs font-semibold">${p.sold}</span></div>`,
+              )
+              .join("")}
+          </div>
+        </div>
+      </div>
+      <div class="bg-white rounded-2xl ring-1 ring-black/5 p-5 mt-4">
+        <div class="flex items-center justify-between mb-3"><h3 class="font-semibold">Recent orders</h3><button onclick="setView('orders')" class="text-xs text-brand-600 font-semibold">View all →</button></div>
+        ${ordersTable(orders.slice(0, 4), false)}
+      </div>`;
+      }
+
+      function viewOrders() {
+        const tabs = [
+          "All",
+          "New",
+          "Accepted",
+          "Processing",
+          "Ready for pickup",
+          "Shipped",
+          "Delivered",
+          "Cancelled",
+        ];
+        return `
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div><h1 class="font-display text-2xl">Orders</h1><p class="text-sm text-gray-500">Orders assigned to your shop only</p></div>
+        <div class="flex gap-2"><button class="text-sm bg-white ring-1 ring-black/5 rounded-full px-4 py-2">⬇ Export</button></div>
+      </div>
+      <div class="flex gap-1.5 overflow-x-auto no-scrollbar mb-4">
+        ${tabs.map((t, i) => `<button onclick="filterOrders('${t}',this)" class="order-tab shrink-0 text-xs font-medium px-3 py-1.5 rounded-full ${i === 0 ? "bg-ink text-white" : "bg-white ring-1 ring-black/5 text-gray-600"}">${t}</button>`).join("")}
+      </div>
+      <div id="orders-wrap" class="bg-white rounded-2xl ring-1 ring-black/5 p-2 overflow-x-auto">${ordersTable(orders, true)}</div>`;
+      }
+      function ordersTable(list, actions) {
+        return `<table class="w-full text-sm min-w-[640px]">
+      <thead><tr class="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+        <th class="py-2 px-3">Order</th><th class="py-2 px-3">Customer</th><th class="py-2 px-3">Items</th><th class="py-2 px-3">Amount</th><th class="py-2 px-3">Fulfilment</th><th class="py-2 px-3">Status</th><th class="py-2 px-3"></th>
+      </tr></thead>
+      <tbody>
+        ${list
+          .map(
+            (o) => `<tr class="border-b border-gray-50 hover:bg-cream/50">
+          <td class="py-2.5 px-3"><p class="font-semibold">${o.id}</p><p class="text-[11px] text-gray-400">${o.date}</p></td>
+          <td class="py-2.5 px-3">${o.customer}</td>
+          <td class="py-2.5 px-3">${o.items}</td>
+          <td class="py-2.5 px-3 font-semibold">${formatINR(o.amount)}</td>
+          <td class="py-2.5 px-3 text-xs text-gray-600">${o.method}<br><span class="text-[10px] ${o.payment === "Paid" ? "text-mint-600" : "text-amber-600"}">${o.payment}</span></td>
+          <td class="py-2.5 px-3"><span class="text-[11px] font-medium px-2 py-0.5 rounded-full ${statusColor[o.status] || "bg-gray-100"}">${o.status}</span></td>
+          <td class="py-2.5 px-3 text-right"><button onclick="openOrder('${o.id}')" class="text-xs font-semibold text-brand-600 hover:underline">Manage</button></td>
+        </tr>`,
+          )
+          .join("")}
+      </tbody></table>`;
+      }
+      function filterOrders(tab, btn) {
+        document.querySelectorAll(".order-tab").forEach((b) => {
+          b.className =
+            "order-tab shrink-0 text-xs font-medium px-3 py-1.5 rounded-full bg-white ring-1 ring-black/5 text-gray-600";
+        });
+        btn.className =
+          "order-tab shrink-0 text-xs font-medium px-3 py-1.5 rounded-full bg-ink text-white";
+        const list =
+          tab === "All" ? orders : orders.filter((o) => o.status === tab);
+        document.getElementById("orders-wrap").innerHTML =
+          ordersTable(list, true) ||
+          `<p class="p-6 text-sm text-gray-500">No ${tab} orders.</p>`;
+      }
+
+      function openOrder(id) {
+        const o = orders.find((x) => x.id === id);
+        if (!o) return;
+        const flow = [
+          "New",
+          "Accepted",
+          "Processing",
+          "Packed",
+          "Ready for pickup",
+          "Shipped",
+          "Delivered",
+        ];
+        const nextBtn =
+          {
+            New: [
+              ["Accept order", "Accepted", "bg-mint-500"],
+              [
+                "Reject",
+                "Cancelled",
+                "bg-white text-gray-600 ring-1 ring-black/5",
+              ],
+            ],
+            Accepted: [["Mark preparing", "Processing", "bg-brand-500"]],
+            Processing: [["Mark packed", "Packed", "bg-brand-500"]],
+            Packed: [
+              [
+                "Ready for pickup / dispatch",
+                "Ready for pickup",
+                "bg-brand-500",
+              ],
+            ],
+            "Ready for pickup": [
+              ["Mark shipped/delivered", "Shipped", "bg-indigo-500"],
+            ],
+            Shipped: [["Mark delivered", "Delivered", "bg-mint-500"]],
+          }[o.status] || [];
+        const items = products.slice(0, o.items).map((p) => ({
+          name: p.name,
+          size: p.sizes[0],
+          qty: 1,
+          price: p.price,
+        }));
+        const commission = Math.round(o.amount * 0.1);
+        document.getElementById("modal-root").innerHTML = `
+      <div class="fixed inset-0 z-50">
+        <div class="absolute inset-0 bg-black/40" onclick="closeModal()"></div>
+        <div class="relative max-w-lg mx-auto mt-10 bg-white rounded-2xl shadow-xl max-h-[85vh] overflow-y-auto">
+          <div class="flex items-center justify-between p-5 border-b border-gray-100 sticky top-0 bg-white">
+            <div><h3 class="font-display text-xl">Order ${o.id}</h3><p class="text-xs text-gray-500">${o.date} · ${o.customer}</p></div>
+            <button onclick="closeModal()" class="text-gray-400 hover:text-ink text-xl">✕</button>
+          </div>
+          <div class="p-5 space-y-4">
+            <div><p class="text-xs font-semibold text-gray-500 mb-1">Status</p><span class="text-xs font-medium px-2 py-1 rounded-full ${statusColor[o.status]}">${o.status}</span></div>
+            <div>
+              <p class="text-xs font-semibold text-gray-500 mb-2">Products</p>
+              ${items.map((i) => `<div class="flex justify-between text-sm py-1"><span>${i.name} <span class="text-xs text-gray-400">· ${i.size} ×${i.qty}</span></span><span>${formatINR(i.price * i.qty)}</span></div>`).join("")}
+            </div>
+            <div class="bg-cream rounded-xl p-3 text-sm">
+              <div class="flex justify-between"><span class="text-gray-500">Order amount</span><span class="font-semibold">${formatINR(o.amount)}</span></div>
+              <div class="flex justify-between text-xs text-gray-500 mt-1"><span>Platform commission (10%)</span><span>− ${formatINR(commission)}</span></div>
+              <div class="flex justify-between font-semibold mt-1 pt-1 border-t border-black/5"><span>Your earnings</span><span>${formatINR(o.amount - commission)}</span></div>
+            </div>
+            <div>
+              <p class="text-xs font-semibold text-gray-500 mb-1">${o.method === "Store pickup" ? "Pickup details" : "Delivery details"}</p>
+              <p class="text-sm">${o.method === "Store pickup" ? "Customer will collect from your store · show pickup code on arrival" : "204, Sea View Apts, Bandra West, Mumbai 400050"}</p>
+            </div>
+            <div>
+              <p class="text-xs font-semibold text-gray-500 mb-2">Timeline</p>
+              <div class="space-y-2">
+                ${flow
+                  .map((st, idx) => {
+                    const done =
+                      flow.indexOf(o.status) >= idx || o.status === "Delivered";
+                    return `<div class="flex items-center gap-2 text-xs ${done ? "text-ink" : "text-gray-300"}"><span class="w-3 h-3 rounded-full ${done ? "bg-mint-500" : "bg-gray-200"}"></span>${st}</div>`;
+                  })
+                  .join("")}
+              </div>
+            </div>
+            <div class="flex gap-2 pt-2">
+              ${nextBtn.map(([label, status, color]) => `<button onclick="advanceOrder('${o.id}','${status}')" class="flex-1 ${color} text-white font-semibold py-2.5 rounded-full text-sm">${label}</button>`).join("")}
+            </div>
+            <p class="text-[11px] text-gray-400">Status changes are simulated and update the order history.</p>
+          </div>
+        </div>
+      </div>`;
+      }
+      function advanceOrder(id, status) {
+        const o = orders.find((x) => x.id === id);
+        if (!o) return;
+        o.status = status;
+        closeModal();
+        render();
+        toast("Order " + id + " → " + status);
+      }
+      function closeModal() {
+        document.getElementById("modal-root").innerHTML = "";
+      }
+
+      function viewProducts() {
+        return `
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div><h1 class="font-display text-2xl">Products</h1><p class="text-sm text-gray-500">${products.length} products · manage your own catalogue</p></div>
+        <button onclick="openAddProduct()" class="bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold px-4 py-2.5 rounded-full">+ Add product</button>
+      </div>
+      <div class="bg-white rounded-2xl ring-1 ring-black/5 overflow-x-auto">
+        <table class="w-full text-sm min-w-[720px]">
+          <thead><tr class="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+            <th class="py-3 px-3">Product</th><th class="py-3 px-3">SKU</th><th class="py-3 px-3">Category</th><th class="py-3 px-3">Price</th><th class="py-3 px-3">Stock</th><th class="py-3 px-3">Status</th><th class="py-3 px-3">Sold</th><th class="py-3 px-3"></th>
+          </tr></thead>
+          <tbody>
+            ${products
+              .map(
+                (p) => `<tr class="border-b border-gray-50 hover:bg-cream/40">
+              <td class="py-2.5 px-3"><div class="flex items-center gap-2"><img src="${p.image}" class="w-9 h-9 rounded-lg object-cover"><span class="font-medium line-clamp-1 max-w-[160px]">${p.name}</span></div></td>
+              <td class="py-2.5 px-3 text-xs text-gray-500">${p.sku}</td>
+              <td class="py-2.5 px-3 capitalize text-xs">${p.category}</td>
+              <td class="py-2.5 px-3 font-semibold">${formatINR(p.price)}</td>
+              <td class="py-2.5 px-3">${p.stock}</td>
+              <td class="py-2.5 px-3"><span class="text-[11px] font-medium px-2 py-0.5 rounded-full ${statusColor[p.status] || "bg-gray-100"}">${p.status}</span></td>
+              <td class="py-2.5 px-3 text-xs">${p.sold}</td>
+              <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                <button onclick="toast('Edit product (demo)')" class="text-xs font-semibold text-brand-600">Edit</button>
+                <button onclick="duplicateProduct(${p.sku.split("-")[1]})" class="text-xs font-semibold text-gray-500 ml-2">Duplicate</button>
+              </td>
+            </tr>`,
+              )
+              .join("")}
+          </tbody></table>
+      </div>`;
+      }
+      function duplicateProduct(skuNum) {
+        toast("Product duplicated (demo)");
+      }
+      function openAddProduct() {
+        document.getElementById("modal-root").innerHTML = `
+      <div class="fixed inset-0 z-50">
+        <div class="absolute inset-0 bg-black/40" onclick="closeModal()"></div>
+        <div class="relative max-w-2xl mx-auto mt-8 bg-white rounded-2xl shadow-xl max-h-[88vh] overflow-y-auto">
+          <div class="flex items-center justify-between p-5 border-b border-gray-100 sticky top-0 bg-white z-10"><h3 class="font-display text-xl">Add product</h3><button onclick="closeModal()" class="text-gray-400 text-xl">✕</button></div>
+          <form onsubmit="submitProduct(event)" class="p-5 space-y-4">
+            <div><p class="text-xs font-bold uppercase tracking-wide text-gray-400 mb-2">Basic information</p>
+              <input id="ap-name" required placeholder="Product name" class="w-full mb-2 rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-200">
+              <textarea id="ap-desc" rows="2" placeholder="Description" class="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-200"></textarea>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <select id="ap-cat" class="rounded-xl border border-gray-200 px-3 py-2.5 text-sm">${window.SHOPKID.CATEGORIES.map((c) => `<option value="${c.key}">${c.label}</option>`).join("")}</select>
+              <select id="ap-gender" class="rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option>girls</option><option>boys</option><option>unisex</option></select>
+              <select id="ap-age" class="rounded-xl border border-gray-200 px-3 py-2.5 text-sm">${window.SHOPKID.AGE_GROUPS.map((a) => `<option>${a}</option>`).join("")}</select>
+              <input id="ap-sizes" placeholder="Sizes (comma separated)" value="2Y,3Y,4Y" class="rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+              <input id="ap-colours" placeholder="Colours (comma separated)" value="Pink,White" class="rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+              <input id="ap-material" placeholder="Fabric / material" value="Cotton" class="rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+            </div>
+            <div><p class="text-xs font-bold uppercase tracking-wide text-gray-400 mb-2">Pricing</p>
+              <div class="grid grid-cols-3 gap-2">
+                <input id="ap-cost" type="number" placeholder="Cost price (private)" class="rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+                <input id="ap-price" type="number" required placeholder="Selling price" class="rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+                <input id="ap-mrp" type="number" placeholder="MRP" class="rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+              </div>
+            </div>
+            <div><p class="text-xs font-bold uppercase tracking-wide text-gray-400 mb-2">Inventory & fulfilment</p>
+              <div class="grid grid-cols-2 gap-2">
+                <input id="ap-stock" type="number" placeholder="Stock quantity" value="10" class="rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+                <input id="ap-threshold" type="number" placeholder="Low-stock threshold" value="5" class="rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+              </div>
+              <div class="flex flex-wrap gap-3 mt-2 text-xs text-gray-600">
+                <label class="flex items-center gap-1"><input type="checkbox" checked class="accent-brand-500"> Home delivery</label>
+                <label class="flex items-center gap-1"><input type="checkbox" checked class="accent-brand-500"> Store pickup</label>
+                <label class="flex items-center gap-1"><input type="checkbox" class="accent-brand-500"> Local delivery</label>
+                <label class="flex items-center gap-1"><input type="checkbox" checked class="accent-brand-500"> Returns eligible</label>
+              </div>
+            </div>
+            <div class="flex gap-2 pt-2"><button type="button" onclick="closeModal()" class="flex-1 bg-white ring-1 ring-black/5 text-sm font-semibold py-2.5 rounded-full">Cancel</button><button type="submit" class="flex-1 bg-brand-500 text-white text-sm font-semibold py-2.5 rounded-full">Save product</button></div>
+          </form>
+        </div>
+      </div>`;
+      }
+      function submitProduct(e) {
+        e.preventDefault();
+        const name = document.getElementById("ap-name").value || "New product";
+        const price = +document.getElementById("ap-price").value || 999;
+        const mrp = +document.getElementById("ap-mrp").value || price;
+        const cat = document.getElementById("ap-cat").value;
+        products.unshift({
+          id: "pnew" + Date.now(),
+          name,
+          shopId: "s1",
+          category: cat,
+          gender: document.getElementById("ap-gender").value,
+          age: document.getElementById("ap-age").value,
+          sizes: document
+            .getElementById("ap-sizes")
+            .value.split(",")
+            .map((x) => x.trim()),
+          colours: document
+            .getElementById("ap-colours")
+            .value.split(",")
+            .map((x) => x.trim()),
+          price,
+          mrp,
+          rating: 4.5,
+          reviews: 0,
+          image: window.SHOPKID.img(name.slice(0, 12), "fde2e4", "c1121f"),
+          description: document.getElementById("ap-desc").value,
+          material: document.getElementById("ap-material").value,
+          care: "Gentle wash",
+          sku: "LB-" + Math.floor(2000 + Math.random() * 900),
+          stock: +document.getElementById("ap-stock").value || 10,
+          status: "Active",
+          views: 0,
+          sold: 0,
+          cost:
+            +document.getElementById("ap-cost").value ||
+            Math.round(price * 0.6),
+        });
+        closeModal();
+        render();
+        toast("Product added ✓");
+      }
+
+      function viewInventory() {
+        const reserved = 4,
+          committed = 2;
+        const movements = [
+          ["05 Dec 10:24", "Online order SK-2041 · reserved", "−1", "brand"],
+          ["05 Dec 09:50", "POS sale · Party Princess Frock", "−1", "mint"],
+          ["04 Dec 18:10", "Stock received from supplier", "+10", "mint"],
+          ["04 Dec 12:00", "Online order SK-2038 · committed", "−1", "brand"],
+          ["03 Dec 15:30", "Return restocked (saleable)", "+1", "mint"],
+        ];
+        return `
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div><h1 class="font-display text-2xl">Inventory</h1><p class="text-sm text-gray-500">Independent stock for your shop only</p></div>
+        <div class="flex gap-2"><button onclick="toast('Stock count started (demo)')" class="text-sm bg-white ring-1 ring-black/5 rounded-full px-4 py-2">📋 Stock count</button><button onclick="toast('Adjustment saved (demo)')" class="text-sm bg-brand-500 text-white rounded-full px-4 py-2 font-semibold">+ Adjust stock</button></div>
+      </div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        ${card("Available stock", "139", "across all products", "📦")}
+        ${card("Reserved", reserved + " units", "for online orders", "🔒", "bg-amber-50")}
+        ${card("Committed", committed + " units", "packed, not shipped", "📮", "bg-purple-50")}
+        ${card("Low-stock items", DASHBOARD.lowStock, "below threshold", "⚠️", "bg-brand-50")}
+      </div>
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-white rounded-2xl ring-1 ring-black/5 overflow-x-auto">
+          <table class="w-full text-sm min-w-[560px]">
+            <thead><tr class="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100"><th class="py-3 px-3">Product</th><th class="py-3 px-3">Available</th><th class="py-3 px-3">Reserved</th><th class="py-3 px-3">Status</th><th class="py-3 px-3"></th></tr></thead>
+            <tbody>${products.map((p) => `<tr class="border-b border-gray-50"><td class="py-2.5 px-3"><div class="flex items-center gap-2"><img src="${p.image}" class="w-8 h-8 rounded object-cover"><span class="line-clamp-1 max-w-[150px]">${p.name}</span></div></td><td class="py-2.5 px-3 font-semibold">${p.stock}</td><td class="py-2.5 px-3 text-gray-500">${Math.min(2, p.stock)}</td><td class="py-2.5 px-3"><span class="text-[11px] px-2 py-0.5 rounded-full ${p.stock <= 5 ? "bg-amber-50 text-amber-700" : "bg-mint-50 text-mint-700"}">${p.stock <= 5 ? "Low" : "Healthy"}</span></td><td class="py-2.5 px-3 text-right"><button onclick="adjustStock('${p.id}')" class="text-xs font-semibold text-brand-600">Adjust</button></td></tr>`).join("")}</tbody>
+          </table>
+        </div>
+        <div class="bg-white rounded-2xl ring-1 ring-black/5 p-4">
+          <h3 class="font-semibold mb-3">Stock movement history</h3>
+          <div class="space-y-3">
+            ${movements.map(([t, d, v, c]) => `<div class="flex gap-2"><span class="w-2 h-2 rounded-full ${c === "mint" ? "bg-mint-400" : "bg-brand-400"} mt-1.5"></span><div class="flex-1"><p class="text-xs font-medium">${d}</p><p class="text-[11px] text-gray-400">${t}</p></div><span class="text-xs font-bold ${v.startsWith("+") ? "text-mint-600" : "text-brand-600"}">${v}</span></div>`).join("")}
+          </div>
+          <p class="text-[11px] text-gray-400 mt-3">Every stock change is recorded. A change here never affects another shop.</p>
+        </div>
+      </div>`;
+      }
+      function adjustStock(id) {
+        const p = products.find((x) => x.id === id);
+        if (!p) return;
+        p.stock = Math.max(0, p.stock - 1);
+        p.sold += 1;
+        if (p.stock <= 5) p.status = "Low stock";
+        render();
+        toast("Sold 1 unit · stock updated (simulated)");
+      }
+
+      function viewEarnings() {
+        const gross = 342800,
+          discounts = 21400,
+          refunds = 6800,
+          commission = 34280,
+          delivery = 4200;
+        const net = gross - discounts - refunds - commission;
+        const rows = orders.slice(0, 6).map((o) => ({
+          ref: o.id,
+          date: o.date.split(",")[0],
+          gross: o.amount,
+          commission: Math.round(o.amount * 0.1),
+          net: o.amount - Math.round(o.amount * 0.1),
+        }));
+        return `
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div><h1 class="font-display text-2xl">Earnings & settlement</h1><p class="text-sm text-gray-500">Sales, deductions and money received · sample values</p></div>
+        <button class="text-sm bg-white ring-1 ring-black/5 rounded-full px-4 py-2">⬇ Download report</button>
+      </div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        ${card("Gross sales", formatINR(gross), "this month", "💵")}
+        ${card("Net earnings", formatINR(net), "after deductions", "💰", "bg-mint-50")}
+        ${card("Pending settlement", formatINR(18600), "payout 10 Dec", "⏳", "bg-amber-50")}
+        ${card("Paid settlement", formatINR(96000), "last payout 25 Nov", "✅", "bg-brand-50")}
+      </div>
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="bg-white rounded-2xl ring-1 ring-black/5 p-5">
+          <h3 class="font-semibold mb-3">Breakdown</h3>
+          <div class="space-y-2 text-sm">
+            ${[
+              ["Gross sales", gross, "text-ink"],
+              ["Discounts given", -discounts, "text-gray-500"],
+              ["Refunds", -refunds, "text-gray-500"],
+              ["Platform commission (10%)", -commission, "text-brand-600"],
+              ["Delivery charges collected", delivery, "text-gray-500"],
+            ]
+              .map(
+                ([l, v, c]) =>
+                  `<div class="flex justify-between"><span class="${c}">${l}</span><span class="${c}">${formatINR(Math.abs(v))}</span></div>`,
+              )
+              .join("")}
+            <div class="flex justify-between font-bold pt-2 border-t border-gray-100"><span>Net seller earnings</span><span>${formatINR(net)}</span></div>
+          </div>
+          <p class="text-[11px] text-gray-400 mt-3">Commission % and settlement cycle are configurable — not hardcoded in production.</p>
+        </div>
+        <div class="lg:col-span-2 bg-white rounded-2xl ring-1 ring-black/5 overflow-x-auto">
+          <div class="p-4 border-b border-gray-100 flex items-center justify-between"><h3 class="font-semibold">Order-wise earnings</h3><span class="text-xs text-gray-400">Last 6 orders</span></div>
+          <table class="w-full text-sm min-w-[440px]">
+            <thead><tr class="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100"><th class="py-2 px-3">Order</th><th class="py-2 px-3">Date</th><th class="py-2 px-3">Gross</th><th class="py-2 px-3">Commission</th><th class="py-2 px-3">Net</th></tr></thead>
+            <tbody>${rows.map((r) => `<tr class="border-b border-gray-50"><td class="py-2.5 px-3 font-medium">${r.ref}</td><td class="py-2.5 px-3 text-xs text-gray-500">${r.date}</td><td class="py-2.5 px-3">${formatINR(r.gross)}</td><td class="py-2.5 px-3 text-brand-600">− ${formatINR(r.commission)}</td><td class="py-2.5 px-3 font-semibold text-mint-700">${formatINR(r.net)}</td></tr>`).join("")}</tbody>
+          </table>
+        </div>
+      </div>`;
+      }
+
+      function viewExpenses() {
+        const total = EXPENSES.reduce((n, e) => n + e.amount, 0);
+        const byCat = {};
+        EXPENSES.forEach(
+          (e) => (byCat[e.category] = (byCat[e.category] || 0) + e.amount),
+        );
+        const maxCat = Math.max(...Object.values(byCat));
+        return `
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div><h1 class="font-display text-2xl">Expenses</h1><p class="text-sm text-gray-500">Track what your shop spends · separate from marketplace fees</p></div>
+        <button onclick="openAddExpense()" class="bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold px-4 py-2.5 rounded-full">+ Add expense</button>
+      </div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        ${card("Total this month", formatINR(total), "December 2025", "🧾")}
+        ${card("Rent + salary", formatINR((byCat["Rent"] || 0) + (byCat["Staff salary"] || 0)), "fixed costs", "🏬", "bg-brand-50")}
+        ${card("Marketing", formatINR(byCat["Marketing"] || 0), "variable", "📣", "bg-amber-50")}
+        ${card("Estimated operating result", "− " + formatINR(total), "sales vs expenses", "📊", "bg-mint-50")}
+      </div>
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-white rounded-2xl ring-1 ring-black/5 overflow-x-auto">
+          <div class="p-4 border-b border-gray-100 flex items-center justify-between"><h3 class="font-semibold">All expenses</h3><span class="text-xs text-gray-400">${EXPENSES.length} records</span></div>
+          <table class="w-full text-sm min-w-[560px]">
+            <thead><tr class="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100"><th class="py-2 px-3">Category</th><th class="py-2 px-3">Amount</th><th class="py-2 px-3">Date</th><th class="py-2 px-3">Method</th><th class="py-2 px-3">Notes</th></tr></thead>
+            <tbody>${EXPENSES.map((e) => `<tr class="border-b border-gray-50"><td class="py-2.5 px-3 font-medium">${e.category}</td><td class="py-2.5 px-3 font-semibold">${formatINR(e.amount)}</td><td class="py-2.5 px-3 text-xs text-gray-500">${e.date}</td><td class="py-2.5 px-3 text-xs">${e.method}</td><td class="py-2.5 px-3 text-xs text-gray-500">${e.notes}</td></tr>`).join("")}</tbody>
+          </table>
+        </div>
+        <div class="bg-white rounded-2xl ring-1 ring-black/5 p-5">
+          <h3 class="font-semibold mb-3">Expenses by category</h3>
+          <div class="space-y-3">
+            ${Object.entries(byCat)
+              .sort((a, b) => b[1] - a[1])
+              .map(
+                ([c, v]) =>
+                  `<div><div class="flex justify-between text-xs mb-1"><span>${c}</span><span class="font-semibold">${formatINR(v)}</span></div><div class="h-2 bg-gray-100 rounded-full"><div class="h-2 bg-brand-400 rounded-full" style="width:${(v / maxCat) * 100}%"></div></div></div>`,
+              )
+              .join("")}
+          </div>
+          <p class="text-[11px] text-gray-400 mt-4">This page tracks recorded shop expenses. It is not a certified accounting profit figure.</p>
+        </div>
+      </div>`;
+      }
+      function openAddExpense() {
+        document.getElementById("modal-root").innerHTML = `
+      <div class="fixed inset-0 z-50"><div class="absolute inset-0 bg-black/40" onclick="closeModal()"></div>
+        <div class="relative max-w-md mx-auto mt-20 bg-white rounded-2xl shadow-xl p-5">
+          <h3 class="font-display text-xl mb-4">Add expense</h3>
+          <div class="space-y-2">
+            <select class="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm">${["Rent", "Staff salary", "Electricity", "Internet & phone", "Packaging", "Delivery", "Marketing", "Product procurement", "Maintenance", "Miscellaneous"].map((c) => `<option>${c}</option>`).join("")}</select>
+            <input type="number" placeholder="Amount" class="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+            <input type="date" class="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+            <select class="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option>Bank transfer</option><option>UPI</option><option>Card</option><option>Cash</option></select>
+            <input placeholder="Notes" class="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+            <label class="block text-xs text-gray-500 border border-dashed border-gray-300 rounded-xl px-3 py-3 text-center">📎 Upload receipt (demo)</label>
+          </div>
+          <div class="flex gap-2 mt-4"><button onclick="closeModal()" class="flex-1 bg-white ring-1 ring-black/5 text-sm font-semibold py-2.5 rounded-full">Cancel</button><button onclick="closeModal();toast('Expense added (demo)')" class="flex-1 bg-brand-500 text-white text-sm font-semibold py-2.5 rounded-full">Save</button></div>
+        </div>
+      </div>`;
+      }
+
+      function viewPlaceholder(title, desc) {
+        return `<div class="bg-white rounded-2xl ring-1 ring-black/5 p-10 text-center max-w-xl mx-auto mt-6">
+      <div class="w-16 h-16 rounded-2xl bg-cream grid place-items-center text-3xl mx-auto mb-4">🧩</div>
+      <h1 class="font-display text-2xl">${title}</h1>
+      <p class="text-sm text-gray-500 mt-2">${desc}</p>
+      <p class="text-xs text-gray-400 mt-4">This section is part of the broader seller experience and can be expanded in the next prototype revision.</p>
+    </div>`;
+      }
+
+      function render() {
+        const el = document.getElementById("seller-body");
+        const map = {
+          overview: viewOverview,
+          orders: viewOrders,
+          products: viewProducts,
+          inventory: viewInventory,
+          earnings: viewEarnings,
+          expenses: viewExpenses,
+        };
+        if (map[view]) el.innerHTML = map[view]();
+        else if (view === "customers")
+          el.innerHTML = viewPlaceholder(
+            "Customers",
+            "View customers who ordered from your shop, their history and repeat-purchase insights.",
+          );
+        else if (view === "reports")
+          el.innerHTML = viewPlaceholder(
+            "Reports",
+            "Sales by category, size, age group, online vs in-store, return rate and product performance.",
+          );
+        else if (view === "promotions")
+          el.innerHTML = viewPlaceholder(
+            "Promotions",
+            "Create discounts, coupon campaigns and shop-specific offers.",
+          );
+        else if (view === "profile")
+          el.innerHTML = viewPlaceholder(
+            "Shop Profile",
+            "Manage your public shop page, specialities, services, hours and location.",
+          );
+        else if (view === "staff")
+          el.innerHTML = viewPlaceholder(
+            "Staff",
+            "Create staff accounts with permissions like POS-only, inventory or order management.",
+          );
+        else if (view === "settings")
+          el.innerHTML = viewPlaceholder(
+            "Settings",
+            "Configure fulfillment, returns, holiday mode, settlement details and preferences.",
+          );
+        el.classList.remove("fade-in");
+        void el.offsetWidth;
+        el.classList.add("fade-in");
+      }
+
+      function toast(msg) {
+        document.querySelectorAll(".sk-toast").forEach((e) => e.remove());
+        const t = document.createElement("div");
+        t.className =
+          "sk-toast fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] bg-ink text-white text-sm px-5 py-3 rounded-full shadow-xl fade-in";
+        t.textContent = msg;
+        document.body.appendChild(t);
+        setTimeout(() => t.remove(), 2400);
+      }
+
+      render();
+    </script>
+  </body>
+</html>

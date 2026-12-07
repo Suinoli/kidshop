@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cart & Checkout — ShopKid</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="assets/js/tailwind-config.js"></script>
+    <link rel="stylesheet" href="assets/css/app.css" />
+  </head>
+  <body class="font-body">
+    <div id="site-header"></div>
+    <main id="app" class="max-w-6xl mx-auto px-4 py-6 min-h-[60vh]"></main>
+    <div id="site-footer"></div>
+
+    <script src="assets/js/data.js"></script>
+    <script src="assets/js/layout.js"></script>
+    <script>
+      const { getProduct, getShop, formatINR } = window.SHOPKID;
+      const FEES = { home: 49, pickup: 0, local: 30 }; // configurable placeholder in production
+      const METHOD_LABEL = {
+        home: "Home delivery",
+        pickup: "Store pickup",
+        local: "Local delivery",
+      };
+      let fulfilment = {};
+      let step = 0; // 0 cart, 1 details, 2 fulfilment, 3 payment, 4 confirmation
+      let details = { name: "", mobile: "", email: "", address: "" };
+      let payMethod = "upi";
+      let orderRef = "";
+
+      function cartItems() {
+        return getCart().map((i) => ({
+          ...i,
+          p: getProduct(i.id),
+          shop: getShop(getProduct(i.id).shopId),
+        }));
+      }
+      function grouped() {
+        const g = {};
+        cartItems().forEach((i) => {
+          (g[i.shop.id] = g[i.shop.id] || []).push(i);
+        });
+        return g;
+      }
+      function methodFor(shopId) {
+        const shop = getShop(shopId);
+        if (fulfilment[shopId]) return fulfilment[shopId];
+        return shop.homeDelivery ? "home" : shop.pickup ? "pickup" : "local";
+      }
+      function availableMethods(shop) {
+        const out = [];
+        if (shop.homeDelivery) out.push("home");
+        if (shop.pickup) out.push("pickup");
+        if (shop.localDelivery) out.push("local");
+        return out;
+      }
+      function totals() {
+        const g = grouped();
+        let subtotal = 0,
+          fees = 0,
+          mrpTotal = 0;
+        Object.keys(g).forEach((sid) => {
+          g[sid].forEach((i) => {
+            subtotal += i.p.price * i.qty;
+            mrpTotal += (i.p.mrp || i.p.price) * i.qty;
+          });
+          fees += FEES[methodFor(sid)];
+        });
+        const discount = mrpTotal - subtotal;
+        const tax = Math.round(subtotal * 0.05);
+        const total = subtotal + fees + tax;
+        return { subtotal, fees, discount, tax, total };
+      }
+
+      /* ---------------- CART ---------------- */
+      function renderCart() {
+        const g = grouped();
+        const keys = Object.keys(g);
+        if (!keys.length) {
+          document.getElementById("app").innerHTML = `
+          <div class="text-center py-20">
+            <p class="text-6xl mb-4">🛒</p>
+            <h1 class="font-display text-2xl">Your cart is empty</h1>
+            <p class="text-sm text-gray-500 mt-1 mb-6">Add products from multiple shops to see the multi-shop cart experience.</p>
+            <div class="flex gap-3 justify-center">
+              <a href="products.html" class="bg-brand-500 text-white px-6 py-3 rounded-full font-semibold">Browse products</a>
+              <button onclick="loadSampleCart()" class="bg-white ring-1 ring-black/5 px-6 py-3 rounded-full font-semibold">Load a sample cart</button>
+            </div>
+          </div>`;
+          return;
+        }
+        const t = totals();
+        document.getElementById("app").innerHTML = `
+        <div class="flex items-center justify-between mb-4">
+          <h1 class="font-display text-3xl">Your cart</h1>
+          <a href="products.html" class="text-sm font-semibold text-brand-600 hover:underline">+ Add more items</a>
+        </div>
+        <div class="grid lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 space-y-5">
+            ${keys
+              .map((sid) => {
+                const shop = getShop(sid);
+                const items = g[sid];
+                let shopSub = items.reduce((n, i) => n + i.p.price * i.qty, 0);
+                const m = methodFor(sid);
+                return `
+                <div class="bg-white rounded-2xl ring-1 ring-black/5 overflow-hidden">
+                  <div class="flex items-center justify-between gap-2 px-4 py-3 bg-cream/70 border-b border-black/5">
+                    <a href="shop.html?id=${shop.id}" class="flex items-center gap-2 min-w-0">
+                      <img src="${shop.image}" class="w-8 h-8 rounded-lg object-cover" alt="">
+                      <div class="min-w-0"><p class="text-sm font-semibold truncate flex items-center gap-1">${shop.name} ${shop.verified ? '<span class="text-mint-500 text-xs">✓</span>' : ""}</p><p class="text-[11px] text-gray-500">📍 ${shop.area} · ${shop.distance} km</p></div>
+                    </a>
+                    <span class="text-[11px] font-medium bg-white ring-1 ring-black/5 px-2 py-1 rounded-full shrink-0">Ships separately</span>
+                  </div>
+                  <div class="divide-y divide-gray-100">
+                    ${items
+                      .map(
+                        (i) => `
+                      <div class="flex gap-3 p-4">
+                        <img src="${i.p.image}" class="w-20 h-20 rounded-xl object-cover shrink-0" alt="">
+                        <div class="flex-1 min-w-0">
+                          <div class="flex justify-between gap-2">
+                            <a href="product.html?id=${i.p.id}" class="text-sm font-semibold hover:text-brand-600 line-clamp-1">${i.p.name}</a>
+                            <button onclick="removeItem('${i.id}','${i.size}','${i.colour}')" class="text-gray-400 hover:text-brand-600 shrink-0" title="Remove">✕</button>
+                          </div>
+                          <p class="text-xs text-gray-500 mt-0.5">Size ${i.size} · ${i.colour}</p>
+                          <div class="flex items-center justify-between mt-2">
+                            <div class="flex items-center border border-gray-200 rounded-lg text-sm">
+                              <button onclick="qty('${i.id}','${i.size}','${i.colour}',-1)" class="w-8 h-8">−</button>
+                              <span class="w-8 text-center font-medium">${i.qty}</span>
+                              <button onclick="qty('${i.id}','${i.size}','${i.colour}',1)" class="w-8 h-8">+</button>
+                            </div>
+                            <p class="font-semibold">${formatINR(i.p.price * i.qty)}</p>
+                          </div>
+                        </div>
+                      </div>`,
+                      )
+                      .join("")}
+                  </div>
+                  <div class="px-4 py-3 border-t border-black/5 bg-cream/40">
+                    <p class="text-xs font-semibold text-gray-600 mb-2">Fulfilment for this shop</p>
+                    <div class="flex flex-wrap gap-2">
+                      ${availableMethods(shop)
+                        .map(
+                          (mm) => `
+                        <button onclick="setMethod('${sid}','${mm}')" class="text-xs px-3 py-1.5 rounded-full border transition ${m === mm ? "border-brand-500 bg-brand-50 text-brand-700 font-semibold" : "border-gray-200 bg-white text-gray-600"}">
+                          ${METHOD_LABEL[mm]}${FEES[mm] ? " · " + formatINR(FEES[mm]) : " · Free"}
+                        </button>`,
+                        )
+                        .join("")}
+                    </div>
+                    <p class="text-[11px] text-gray-500 mt-2">Shop subtotal: <span class="font-semibold text-ink">${formatINR(shopSub)}</span> · ${shop.returns ? "Eligible returns accepted" : "No returns from this shop"}</p>
+                  </div>
+                </div>`;
+              })
+              .join("")}
+          </div>
+
+          <!-- summary -->
+          <div class="lg:col-span-1">
+            <div class="bg-white rounded-2xl ring-1 ring-black/5 p-5 sticky top-28">
+              <h2 class="font-display text-xl mb-3">Order summary</h2>
+              <div class="space-y-2 text-sm">
+                <div class="flex justify-between"><span class="text-gray-500">Subtotal (${cartCount()} items)</span><span>${formatINR(t.subtotal)}</span></div>
+                ${t.discount > 0 ? `<div class="flex justify-between text-mint-600"><span>MRP savings</span><span>− ${formatINR(t.discount)}</span></div>` : ""}
+                <div class="flex justify-between"><span class="text-gray-500">Delivery / pickup fees</span><span>${formatINR(t.fees)}</span></div>
+                <div class="flex justify-between"><span class="text-gray-500">Taxes (5%)</span><span>${formatINR(t.tax)}</span></div>
+                <div class="border-t border-gray-100 pt-2 mt-2 flex justify-between font-bold text-base"><span>Total</span><span>${formatINR(t.total)}</span></div>
+              </div>
+              <p class="text-[11px] text-gray-400 mt-2">Delivery charges vary by shop. Each shop is packed & fulfilled separately.</p>
+              <button onclick="startCheckout()" class="mt-4 w-full bg-brand-500 hover:bg-brand-600 text-white font-semibold py-3 rounded-full transition">Proceed to checkout</button>
+              <p class="text-center text-[11px] text-gray-400 mt-2">🔒 Simulated secure checkout</p>
+            </div>
+          </div>
+        </div>`;
+      }
+
+      /* ---------------- CHECKOUT ---------------- */
+      function stepper(active) {
+        const steps = ["Details", "Fulfilment", "Payment"];
+        return `<div class="flex items-center justify-center gap-2 mb-6">
+        ${steps
+          .map((s, i) => {
+            const n = i + 1;
+            const done = active > n;
+            const cur = active === n;
+            return `<div class="flex items-center gap-2">
+            <span class="w-7 h-7 rounded-full grid place-items-center text-xs font-bold ${done ? "bg-mint-500 text-white" : cur ? "bg-brand-500 text-white" : "bg-gray-200 text-gray-500"}">${done ? "✓" : n}</span>
+            <span class="text-xs font-medium ${cur ? "text-ink" : "text-gray-400"}">${s}</span>
+            ${i < steps.length - 1 ? '<span class="w-8 h-px bg-gray-300"></span>' : ""}
+          </div>`;
+          })
+          .join("")}
+      </div>`;
+      }
+
+      function renderStep() {
+        if (step === 1) return renderDetails();
+        if (step === 2) return renderFulfilment();
+        if (step === 3) return renderPayment();
+        if (step === 4) return renderConfirm();
+      }
+
+      function renderDetails() {
+        document.getElementById("app").innerHTML = `
+        <div class="max-w-3xl mx-auto">
+          ${stepper(1)}
+          <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+            <h2 class="font-display text-2xl mb-1">Customer details</h2>
+            <p class="text-sm text-gray-500 mb-5">Step 1 of 3 · <span class="text-brand-500">simulated</span></p>
+            <div class="grid sm:grid-cols-2 gap-4">
+              <div><label class="text-xs font-semibold text-gray-600">Full name</label><input id="c-name" value="${details.name}" class="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-200" placeholder="Your name"></div>
+              <div><label class="text-xs font-semibold text-gray-600">Mobile number</label><input id="c-mobile" value="${details.mobile}" class="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-200" placeholder="+91"></div>
+              <div class="sm:col-span-2"><label class="text-xs font-semibold text-gray-600">Email</label><input id="c-email" value="${details.email}" class="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-200" placeholder="you@email.com"></div>
+              <div class="sm:col-span-2"><label class="text-xs font-semibold text-gray-600">Delivery address</label><textarea id="c-address" rows="2" class="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-200" placeholder="House, street, area, PIN">${details.address}</textarea></div>
+            </div>
+            <div class="flex justify-between mt-6">
+              <button onclick="step=0;renderCart()" class="text-sm font-semibold text-gray-500 hover:text-ink">← Back to cart</button>
+              <button onclick="saveDetails()" class="bg-brand-500 hover:bg-brand-600 text-white font-semibold px-6 py-2.5 rounded-full">Continue</button>
+            </div>
+          </div>
+        </div>`;
+      }
+      function saveDetails() {
+        details = {
+          name: val("c-name"),
+          mobile: val("c-mobile"),
+          email: val("c-email"),
+          address: val("c-address"),
+        };
+        if (!details.name || !details.mobile || !details.address) {
+          toast("Please fill name, mobile and address (simulated).");
+          return;
+        }
+        step = 2;
+        renderStep();
+      }
+      function val(id) {
+        return document.getElementById(id).value.trim();
+      }
+
+      function renderFulfilment() {
+        const g = grouped();
+        document.getElementById("app").innerHTML = `
+        <div class="max-w-3xl mx-auto">
+          ${stepper(2)}
+          <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+            <h2 class="font-display text-2xl mb-1">Fulfilment by shop</h2>
+            <p class="text-sm text-gray-500 mb-5">Each shop is packed & delivered separately. Pick an option per shop.</p>
+            <div class="space-y-3">
+              ${Object.keys(g)
+                .map((sid) => {
+                  const shop = getShop(sid);
+                  const m = methodFor(sid);
+                  return `<div class="border border-gray-100 rounded-xl p-4">
+                  <div class="flex items-center gap-2 mb-3"><img src="${shop.image}" class="w-9 h-9 rounded-lg object-cover"><div><p class="text-sm font-semibold">${shop.name}</p><p class="text-[11px] text-gray-500">${shop.area} · ${shop.distance} km · ${shop.hours}</p></div></div>
+                  <div class="grid sm:grid-cols-3 gap-2">
+                    ${availableMethods(shop)
+                      .map(
+                        (mm) => `
+                      <label class="flex items-start gap-2 border rounded-xl p-3 cursor-pointer ${m === mm ? "border-brand-400 bg-brand-50" : ""}">
+                        <input type="radio" name="m-${sid}" ${m === mm ? "checked" : ""} onchange="setMethod('${sid}','${mm}');renderStep()" class="mt-0.5 accent-brand-500">
+                        <div><p class="text-sm font-semibold">${METHOD_LABEL[mm]}</p><p class="text-[11px] text-gray-500">${FEES[mm] ? formatINR(FEES[mm]) : "Free"} · ${mm === "pickup" ? shop.area + " store" : "2–3 days"}</p></div>
+                      </label>`,
+                      )
+                      .join("")}
+                  </div>
+                  <p class="text-[11px] mt-2 ${shop.returns ? "text-mint-600" : "text-gray-400"}">${shop.returns ? "↩ Eligible returns accepted" : "This shop does not accept returns"}</p>
+                </div>`;
+                })
+                .join("")}
+            </div>
+            <div class="flex justify-between mt-6">
+              <button onclick="step=1;renderStep()" class="text-sm font-semibold text-gray-500 hover:text-ink">← Back</button>
+              <button onclick="step=3;renderStep()" class="bg-brand-500 hover:bg-brand-600 text-white font-semibold px-6 py-2.5 rounded-full">Continue to payment</button>
+            </div>
+          </div>
+        </div>`;
+      }
+
+      function renderPayment() {
+        const t = totals();
+        const g = grouped();
+        document.getElementById("app").innerHTML = `
+        <div class="max-w-4xl mx-auto">
+          ${stepper(3)}
+          <div class="grid md:grid-cols-5 gap-6">
+            <div class="md:col-span-3 space-y-4">
+              <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+                <h2 class="font-display text-xl mb-3">Payment method</h2>
+                <div class="space-y-2">
+                  ${[
+                    ["upi", "UPI", "Pay via any UPI app"],
+                    ["card", "Card", "Credit / debit card"],
+                    ["cod", "Cash on delivery", "Pay when it arrives"],
+                  ]
+                    .map(
+                      ([k, label, sub]) => `
+                    <label class="flex items-center gap-3 border rounded-xl p-3 cursor-pointer ${payMethod === k ? "border-brand-400 bg-brand-50" : "border-gray-200"}">
+                      <input type="radio" name="pay" ${payMethod === k ? "checked" : ""} onchange="payMethod='${k}';renderStep()" class="accent-brand-500">
+                      <div><p class="text-sm font-semibold">${label}</p><p class="text-[11px] text-gray-500">${sub}</p></div>
+                    </label>`,
+                    )
+                    .join("")}
+                </div>
+                <p class="text-[11px] text-gray-400 mt-3">Payment gateway is simulated — no real charge is made.</p>
+              </div>
+              <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+                <h2 class="font-display text-xl mb-3">Deliver to</h2>
+                <p class="text-sm font-semibold">${details.name} · ${details.mobile}</p>
+                <p class="text-sm text-gray-600 mt-1">${details.address}</p>
+              </div>
+            </div>
+            <div class="md:col-span-2">
+              <div class="bg-white rounded-2xl ring-1 ring-black/5 p-5 sticky top-28">
+                <h2 class="font-display text-lg mb-3">Payment summary</h2>
+                <div class="space-y-2 text-sm">
+                  <div class="flex justify-between"><span class="text-gray-500">Product subtotal</span><span>${formatINR(t.subtotal)}</span></div>
+                  ${t.discount > 0 ? `<div class="flex justify-between text-mint-600"><span>Savings</span><span>− ${formatINR(t.discount)}</span></div>` : ""}
+                  <div class="flex justify-between"><span class="text-gray-500">Delivery charges</span><span>${formatINR(t.fees)}</span></div>
+                  <div class="flex justify-between"><span class="text-gray-500">Taxes</span><span>${formatINR(t.tax)}</span></div>
+                  <div class="border-t border-gray-100 pt-2 mt-2 flex justify-between font-bold"><span>Total</span><span>${formatINR(t.total)}</span></div>
+                </div>
+                <div class="mt-3 space-y-1">
+                  ${Object.keys(g)
+                    .map((sid) => {
+                      const sh = getShop(sid);
+                      return `<div class="flex justify-between text-[11px] text-gray-500"><span>${sh.name}</span><span>${METHOD_LABEL[methodFor(sid)]}</span></div>`;
+                    })
+                    .join("")}
+                </div>
+                <button onclick="placeOrder()" class="mt-4 w-full bg-mint-500 hover:bg-mint-600 text-white font-semibold py-3 rounded-full transition">Place order · ${formatINR(t.total)}</button>
+                <button onclick="step=2;renderStep()" class="mt-2 w-full text-sm font-semibold text-gray-500 hover:text-ink">← Back</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      }
+
+      function placeOrder() {
+        orderRef = "SK-" + Math.floor(10000 + Math.random() * 90000);
+        step = 4;
+        renderConfirm();
+      }
+
+      function renderConfirm() {
+        const g = grouped();
+        const t = totals();
+        document.getElementById("app").innerHTML = `
+        <div class="max-w-3xl mx-auto text-center">
+          <div class="w-20 h-20 rounded-full bg-mint-100 grid place-items-center text-4xl mx-auto mb-4">✓</div>
+          <h1 class="font-display text-3xl">Order placed!</h1>
+          <p class="text-sm text-gray-500 mt-1">Thank you, ${details.name || "shopper"}. A confirmation has been sent (simulated).</p>
+          <p class="mt-3 inline-block bg-white ring-1 ring-black/5 rounded-full px-4 py-2 text-sm font-semibold">Order ref: <span class="text-brand-600">${orderRef}</span></p>
+        </div>
+        <div class="max-w-3xl mx-auto mt-6 bg-white rounded-2xl ring-1 ring-black/5 p-6">
+          <h2 class="font-display text-xl mb-4">Shop-wise breakdown</h2>
+          <div class="space-y-3">
+            ${Object.keys(g)
+              .map((sid) => {
+                const shop = getShop(sid);
+                const m = methodFor(sid);
+                const items = g[sid];
+                return `<div class="border border-gray-100 rounded-xl p-4">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-2"><img src="${shop.image}" class="w-9 h-9 rounded-lg object-cover"><div><p class="text-sm font-semibold">${shop.name}</p><p class="text-[11px] text-gray-500">${items.length} item(s) · ${METHOD_LABEL[m]}</p></div></div>
+                  <span class="text-[11px] bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full font-medium">${payMethod === "cod" ? "Payment on delivery" : "Paid"}</span>
+                </div>
+                <p class="text-[11px] text-gray-500 mt-2">${m === "pickup" ? "Ready for pickup at " + shop.area + " store" : "Delivery to " + details.address}</p>
+              </div>`;
+              })
+              .join("")}
+          </div>
+          <div class="flex justify-between items-center mt-4 pt-4 border-t border-gray-100">
+            <div><p class="text-xs text-gray-500">Order total</p><p class="font-bold text-xl">${formatINR(t.total)}</p></div>
+            <div class="flex gap-2">
+              <a href="account.html" class="text-sm font-semibold bg-white ring-1 ring-black/5 px-5 py-2.5 rounded-full">Track order</a>
+              <a href="products.html" class="text-sm font-semibold bg-brand-500 text-white px-5 py-2.5 rounded-full">Continue shopping</a>
+            </div>
+          </div>
+        </div>
+        <p class="text-center text-xs text-gray-400 mt-4">Next steps: the shop will accept, pack and ${payMethod === "cod" ? "ship" : "dispatch"} your order. You'll get notifications at each stage (simulated).</p>`;
+        // clear cart after placing
+        saveCart([]);
+      }
+
+      /* ---------------- actions ---------------- */
+      function qty(id, size, colour, delta) {
+        const c = getCart();
+        const it = c.find(
+          (i) => i.id === id && i.size === size && i.colour === colour,
+        );
+        if (!it) return;
+        it.qty = Math.max(1, it.qty + delta);
+        saveCart(c);
+        renderCart();
+      }
+      function removeItem(id, size, colour) {
+        saveCart(
+          getCart().filter(
+            (i) => !(i.id === id && i.size === size && i.colour === colour),
+          ),
+        );
+        renderCart();
+      }
+      function setMethod(sid, m) {
+        fulfilment[sid] = m;
+      }
+      function startCheckout() {
+        step = 1;
+        renderStep();
+      }
+      function loadSampleCart() {
+        saveCart([
+          { id: "p1", size: "4Y", colour: "Blush Pink", qty: 1 },
+          { id: "p7", size: "5Y", colour: "Red", qty: 1 },
+          { id: "p13", size: "6Y", colour: "Blue Stripe", qty: 1 },
+        ]);
+        renderCart();
+      }
+      function toast(msg) {
+        const t = document.createElement("div");
+        t.className =
+          "fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-ink text-white text-sm px-5 py-3 rounded-full shadow-xl fade-in";
+        t.textContent = msg;
+        document.body.appendChild(t);
+        setTimeout(() => t.remove(), 2400);
+      }
+
+      renderHeader("home");
+      renderFooter();
+      renderCart();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,59 @@
+import argparse
+import json
+from pathlib import Path
+
+from app.db import SessionLocal, engine
+from app.models import Base
+from app.seed import seed_database
+from app.services import import_customers, import_products
+
+
+def create_tables() -> None:
+    Base.metadata.create_all(bind=engine)
+    print("Tables created.")
+
+
+def seed() -> None:
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        seed_database(db)
+    print("Demo shops + employees seeded (password: demo1234).")
+
+
+def run_import(kind: str, path: str, shop_id: str, dry_run: bool) -> None:
+    content = Path(path).read_text(encoding="utf-8-sig")
+    with SessionLocal() as db:
+        if kind == "products":
+            report = import_products(db, content, shop_id, Path(path).name, dry_run)
+        else:
+            report = import_customers(db, content, shop_id, Path(path).name, dry_run)
+    print(json.dumps(report.model_dump(), indent=2, default=str))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="ShopKid API maintenance CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("create-tables", help="Create database tables")
+    sub.add_parser("seed", help="Create tables and seed demo shops/employees")
+
+    for kind in ("import-products", "import-customers"):
+        p = sub.add_parser(kind)
+        p.add_argument("path")
+        p.add_argument("--shop", default="s1")
+        p.add_argument("--dry-run", action="store_true")
+
+    args = parser.parse_args()
+
+    if args.command == "create-tables":
+        create_tables()
+    elif args.command == "seed":
+        seed()
+    elif args.command == "import-products":
+        run_import("products", args.path, args.shop, args.dry_run)
+    elif args.command == "import-customers":
+        run_import("customers", args.path, args.shop, args.dry_run)
+
+
+if __name__ == "__main__":
+    main()

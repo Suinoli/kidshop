@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Platform Admin — ShopKid</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="assets/js/tailwind-config.js"></script>
+    <link rel="stylesheet" href="assets/css/app.css" />
+  </head>
+  <body class="font-body bg-[#f4f5f9]">
+    <div class="flex min-h-screen">
+      <aside
+        class="hidden lg:flex flex-col w-60 shrink-0 bg-[#12131a] text-gray-300 fixed h-full z-20"
+      >
+        <div class="h-16 flex items-center gap-2 px-5 border-b border-white/10">
+          <span
+            class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-600 grid place-items-center text-white font-bold"
+            >S</span
+          >
+          <span class="font-display text-xl text-white"
+            >Shop<span class="text-indigo-400">Kid</span></span
+          >
+          <span
+            class="ml-auto text-[9px] bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 rounded font-semibold"
+            >ADMIN</span
+          >
+        </div>
+        <nav id="admin-nav" class="flex-1 py-3 px-2 space-y-0.5 text-sm"></nav>
+        <div class="p-3 border-t border-white/10 text-xs">
+          <div class="flex items-center gap-2">
+            <span
+              class="w-8 h-8 rounded-full bg-indigo-500/20 grid place-items-center"
+              >👤</span
+            >
+            <div>
+              <p class="text-white font-medium">Platform Admin</p>
+              <p class="text-[10px] text-gray-400">Super admin</p>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="flex-1 lg:ml-60">
+        <header
+          class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-black/5 h-16 flex items-center gap-3 px-4"
+        >
+          <button
+            onclick="document.getElementById('mnav').classList.toggle('hidden')"
+            class="lg:hidden p-2 rounded-lg hover:bg-cream"
+          >
+            ☰
+          </button>
+          <div>
+            <p class="text-[11px] text-gray-400 leading-none">Marketplace</p>
+            <p class="font-semibold text-sm leading-tight">
+              ShopKid Administration
+            </p>
+          </div>
+          <div class="ml-auto flex items-center gap-2">
+            <div
+              class="hidden md:flex items-center gap-2 bg-cream rounded-full px-3 py-2 w-56"
+            >
+              <span class="text-gray-400">🔍</span
+              ><input
+                placeholder="Search shops, orders…"
+                class="bg-transparent text-sm outline-none w-full"
+              />
+            </div>
+            <button
+              class="relative w-9 h-9 rounded-full hover:bg-cream grid place-items-center"
+            >
+              🔔<span
+                class="absolute top-1 right-1.5 w-2 h-2 bg-brand-500 rounded-full"
+              ></span>
+            </button>
+            <select
+              onchange="if (this.value) location.href = this.value;"
+              class="text-xs font-semibold bg-ink text-white rounded-full px-3 py-2 outline-none"
+            >
+              <option value="index.html">🛍️ Customer</option>
+              <option value="seller.html">🏬 Shop Owner</option>
+              <option value="pos.html">🧾 POS</option>
+              <option value="admin.html" selected>⚙️ Admin</option>
+            </select>
+          </div>
+        </header>
+        <nav
+          id="mnav"
+          class="hidden lg:hidden bg-white border-b border-black/5 p-2 grid grid-cols-3 gap-1 text-xs"
+        ></nav>
+        <main
+          id="admin-body"
+          class="p-4 md:p-6 max-w-7xl mx-auto fade-in"
+        ></main>
+      </div>
+    </div>
+    <div id="modal-root"></div>
+
+    <script src="assets/js/data.js"></script>
+    <script src="assets/js/layout.js"></script>
+    <script>
+      const { PLATFORM, ADMIN_SHOPS, SHOP_ORDERS, formatINR } = window.SHOPKID;
+      const NAV = [
+        ["overview", "Overview", "📊"],
+        ["shops", "Shops", "🏬"],
+        ["products", "Product moderation", "🛍️"],
+        ["orders", "Marketplace orders", "📦"],
+        ["finance", "Finance & settlement", "💰"],
+        ["customers", "Customers", "👥"],
+        ["config", "Platform config", "⚙️"],
+      ];
+      let view = "overview";
+      let shops = ADMIN_SHOPS.map((s) => ({ ...s }));
+
+      document.getElementById("admin-nav").innerHTML = NAV.map(
+        ([k, l, i]) => `
+    <button onclick="setView('${k}')" data-nav="${k}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl ${k === "overview" ? "bg-indigo-500/20 text-white font-semibold" : "hover:bg-white/5"}">
+      <span>${i}</span><span>${l}</span>
+      ${k === "shops" ? '<span class="ml-auto text-[10px] bg-brand-500 text-white px-1.5 rounded-full">2</span>' : ""}
+    </button>`,
+      ).join("");
+      document.getElementById("mnav").innerHTML = NAV.map(
+        ([k, l, i]) =>
+          `<button onclick="setView('${k}')" class="px-2 py-2 rounded-lg hover:bg-cream text-left">${i} ${l}</button>`,
+      ).join("");
+
+      function setView(v) {
+        view = v;
+        document.querySelectorAll("[data-nav]").forEach((b) => {
+          const on = b.dataset.nav === v;
+          b.classList.toggle("bg-indigo-500/20", on);
+          b.classList.toggle("text-white", on);
+          b.classList.toggle("font-semibold", on);
+        });
+        document.getElementById("mnav").classList.add("hidden");
+        render();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      const sc = {
+        Active: "bg-mint-50 text-mint-700",
+        Pending: "bg-amber-50 text-amber-700",
+        Suspended: "bg-gray-100 text-gray-500",
+      };
+      function card(label, value, sub, icon, accent) {
+        return `<div class="bg-white rounded-2xl p-4 ring-1 ring-black/5"><div class="flex items-center justify-between"><p class="text-xs text-gray-500">${label}</p><span class="w-8 h-8 rounded-lg grid place-items-center ${accent || "bg-cream"}">${icon}</span></div><p class="text-2xl font-bold mt-1">${value}</p><p class="text-[11px] text-gray-400 mt-0.5">${sub}</p></div>`;
+      }
+
+      function viewOverview() {
+        return `
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5"><div><h1 class="font-display text-2xl">Marketplace overview</h1><p class="text-sm text-gray-500">Whole-platform health · sample data</p></div>
+        <select class="text-sm bg-white ring-1 ring-black/5 rounded-full px-3 py-2"><option>Last 30 days</option><option>This month</option><option>Custom</option></select></div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+        ${card("Total shops", PLATFORM.totalShops, PLATFORM.activeShops + " active", "🏬", "bg-indigo-50")}
+        ${card("Pending approvals", PLATFORM.pendingApprovals, "need review", "⏳", "bg-amber-50")}
+        ${card("Total customers", PLATFORM.totalCustomers.toLocaleString("en-IN"), "registered", "👥", "bg-brand-50")}
+        ${card("Active products", PLATFORM.activeProducts + " / " + PLATFORM.totalProducts, "across shops", "🛍️", "bg-mint-50")}
+      </div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+        ${card("Marketplace sales (GMV)", formatINR(PLATFORM.gmv), "this period", "📈")}
+        ${card("Platform earnings", formatINR(PLATFORM.platformEarnings), "commission", "💵", "bg-indigo-50")}
+        ${card("Pending settlements", formatINR(PLATFORM.pendingSettlements), "to sellers", "⏳", "bg-amber-50")}
+        ${card("Open disputes", PLATFORM.disputes, "support tickets", "⚖️", "bg-brand-50")}
+      </div>
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-white rounded-2xl ring-1 ring-black/5 p-5">
+          <div class="flex items-center justify-between mb-4"><h3 class="font-semibold">Pending shop approvals</h3><button onclick="setView('shops')" class="text-xs text-indigo-600 font-semibold">Manage →</button></div>
+          <div class="space-y-2">
+            ${
+              shops
+                .filter((s) => s.status === "Pending")
+                .map(
+                  (
+                    s,
+                  ) => `<div class="flex items-center gap-3 border border-gray-100 rounded-xl p-3">
+              <div class="w-9 h-9 rounded-lg bg-cream grid place-items-center">🏬</div>
+              <div class="flex-1 min-w-0"><p class="text-sm font-semibold">${s.name}</p><p class="text-[11px] text-gray-500">${s.owner} · ${s.area} · applied ${s.applied}</p></div>
+              <button onclick="approveShop('${s.id}')" class="text-xs font-semibold bg-mint-500 text-white px-3 py-1.5 rounded-full">Approve</button>
+              <button onclick="rejectShop('${s.id}')" class="text-xs font-semibold bg-white ring-1 ring-black/5 px-3 py-1.5 rounded-full">Reject</button>
+            </div>`,
+                )
+                .join("") ||
+              '<p class="text-sm text-gray-400">No pending applications.</p>'
+            }
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl ring-1 ring-black/5 p-5">
+          <h3 class="font-semibold mb-3">Top shops by sales</h3>
+          <div class="space-y-3">
+            ${[
+              ["Little Bloom Boutique", 412000],
+              ["Angelic Kids Couture", 288000],
+              ["Tinkle Tots", 196000],
+              ["Chhota Trends", 142000],
+            ]
+              .map(
+                ([n, v], i) =>
+                  `<div><div class="flex justify-between text-xs mb-1"><span>${i + 1}. ${n}</span><span class="font-semibold">${formatINR(v)}</span></div><div class="h-2 bg-gray-100 rounded-full"><div class="h-2 bg-indigo-400 rounded-full" style="width:${(v / 412000) * 100}%"></div></div></div>`,
+              )
+              .join("")}
+          </div>
+        </div>
+      </div>`;
+      }
+
+      function viewShops() {
+        return `
+      <div class="flex items-center justify-between mb-5"><div><h1 class="font-display text-2xl">Shops</h1><p class="text-sm text-gray-500">Onboard, verify and manage sellers</p></div><button class="text-sm bg-white ring-1 ring-black/5 rounded-full px-4 py-2">⬇ Export</button></div>
+      <div class="bg-white rounded-2xl ring-1 ring-black/5 overflow-x-auto">
+        <table class="w-full text-sm min-w-[720px]">
+          <thead><tr class="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100"><th class="py-3 px-3">Shop</th><th class="py-3 px-3">Owner</th><th class="py-3 px-3">Area</th><th class="py-3 px-3">Products</th><th class="py-3 px-3">Rating</th><th class="py-3 px-3">Status</th><th class="py-3 px-3">Actions</th></tr></thead>
+          <tbody>
+            ${shops
+              .map(
+                (s) => `<tr class="border-b border-gray-50 hover:bg-cream/40">
+              <td class="py-2.5 px-3 font-semibold">${s.name}</td>
+              <td class="py-2.5 px-3 text-gray-600">${s.owner}<br><span class="text-[10px] text-gray-400">applied ${s.applied}</span></td>
+              <td class="py-2.5 px-3 text-xs">${s.area}</td>
+              <td class="py-2.5 px-3">${s.products}</td>
+              <td class="py-2.5 px-3">${s.rating ? "★ " + s.rating : "—"}</td>
+              <td class="py-2.5 px-3"><span class="text-[11px] font-medium px-2 py-0.5 rounded-full ${sc[s.status]}">${s.status}</span></td>
+              <td class="py-2.5 px-3 whitespace-nowrap">
+                ${s.status === "Pending" ? `<button onclick="approveShop('${s.id}')" class="text-xs font-semibold text-mint-600">Approve</button><button onclick="rejectShop('${s.id}')" class="text-xs font-semibold text-gray-500 ml-2">Reject</button>` : ""}
+                ${s.status === "Active" ? `<button onclick="suspendShop('${s.id}')" class="text-xs font-semibold text-brand-600">Suspend</button>` : ""}
+                ${s.status === "Suspended" ? `<button onclick="approveShop('${s.id}')" class="text-xs font-semibold text-mint-600">Reactivate</button>` : ""}
+                <button onclick="toast('Viewing shop profile (demo)')" class="text-xs font-semibold text-indigo-600 ml-2">View</button>
+              </td>
+            </tr>`,
+              )
+              .join("")}
+          </tbody></table>
+      </div>`;
+      }
+      function approveShop(id) {
+        const s = shops.find((x) => x.id === id);
+        s.status = "Active";
+        render();
+        toast("Shop approved ✓");
+      }
+      function suspendShop(id) {
+        const s = shops.find((x) => x.id === id);
+        s.status = "Suspended";
+        render();
+        toast("Shop suspended");
+      }
+      function rejectShop(id) {
+        const s = shops.find((x) => x.id === id);
+        s.status = "Suspended";
+        render();
+        toast("Application rejected");
+      }
+
+      function viewProducts() {
+        const list = window.SHOPKID.PRODUCTS.slice(0, 10);
+        return `
+      <div class="mb-5"><h1 class="font-display text-2xl">Product moderation</h1><p class="text-sm text-gray-500">Review products across all shops before they go live (if moderation enabled)</p></div>
+      <div class="bg-white rounded-2xl ring-1 ring-black/5 overflow-x-auto">
+        <table class="w-full text-sm min-w-[640px]">
+          <thead><tr class="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100"><th class="py-3 px-3">Product</th><th class="py-3 px-3">Shop</th><th class="py-3 px-3">Category</th><th class="py-3 px-3">Price</th><th class="py-3 px-3">Status</th><th class="py-3 px-3">Actions</th></tr></thead>
+          <tbody>${list
+            .map((p) => {
+              const shop = window.SHOPKID.getShop(p.shopId);
+              return `<tr class="border-b border-gray-50 hover:bg-cream/40">
+            <td class="py-2.5 px-3"><div class="flex items-center gap-2"><img src="${p.image}" class="w-8 h-8 rounded object-cover"><span class="line-clamp-1 max-w-[160px]">${p.name}</span></div></td>
+            <td class="py-2.5 px-3 text-xs">${shop.name}</td><td class="py-2.5 px-3 capitalize text-xs">${p.category}</td><td class="py-2.5 px-3 font-semibold">${formatINR(p.price)}</td>
+            <td class="py-2.5 px-3"><span class="text-[11px] bg-mint-50 text-mint-700 px-2 py-0.5 rounded-full">Active</span></td>
+            <td class="py-2.5 px-3 whitespace-nowrap"><button onclick="toast('Product approved (demo)')" class="text-xs font-semibold text-mint-600">Approve</button><button onclick="toast('Product flagged (demo)')" class="text-xs font-semibold text-brand-600 ml-2">Flag</button></td>
+          </tr>`;
+            })
+            .join("")}</tbody>
+        </table>
+      </div>`;
+      }
+
+      function viewOrders() {
+        return `
+      <div class="mb-5"><h1 class="font-display text-2xl">Marketplace orders</h1><p class="text-sm text-gray-500">All orders across shops & customers</p></div>
+      <div class="bg-white rounded-2xl ring-1 ring-black/5 overflow-x-auto">
+        <table class="w-full text-sm min-w-[640px]">
+          <thead><tr class="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100"><th class="py-3 px-3">Order</th><th class="py-3 px-3">Shop</th><th class="py-3 px-3">Customer</th><th class="py-3 px-3">Amount</th><th class="py-3 px-3">Payment</th><th class="py-3 px-3">Status</th></tr></thead>
+          <tbody>${SHOP_ORDERS.map((o, i) => {
+            const shop = ["Little Bloom", "Tinkle Tots", "Chhota Trends"][
+              i % 3
+            ];
+            return `<tr class="border-b border-gray-50"><td class="py-2.5 px-3 font-semibold">${o.id}</td><td class="py-2.5 px-3 text-xs">${shop}</td><td class="py-2.5 px-3">${o.customer}</td><td class="py-2.5 px-3 font-semibold">${formatINR(o.amount)}</td><td class="py-2.5 px-3 text-xs">${o.payment}</td><td class="py-2.5 px-3"><span class="text-[11px] bg-cream px-2 py-0.5 rounded-full">${o.status}</span></td></tr>`;
+          }).join("")}</tbody>
+        </table>
+      </div>`;
+      }
+
+      function viewFinance() {
+        return `
+      <div class="mb-5"><h1 class="font-display text-2xl">Finance & settlement</h1><p class="text-sm text-gray-500">Commissions, payments, refunds and seller settlements</p></div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        ${card("Marketplace GMV", formatINR(PLATFORM.gmv), "gross sales", "📈")}
+        ${card("Platform commission", formatINR(PLATFORM.platformEarnings), "earnings", "💵", "bg-indigo-50")}
+        ${card("Pending settlements", formatINR(PLATFORM.pendingSettlements), "to sellers", "⏳", "bg-amber-50")}
+        ${card("Refunds processed", formatINR(48200), "this period", "↩️", "bg-brand-50")}
+      </div>
+      <div class="bg-white rounded-2xl ring-1 ring-black/5 overflow-x-auto">
+        <div class="p-4 border-b border-gray-100"><h3 class="font-semibold">Seller-wise settlement ledger</h3></div>
+        <table class="w-full text-sm min-w-[640px]">
+          <thead><tr class="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100"><th class="py-3 px-3">Shop</th><th class="py-3 px-3">Gross sales</th><th class="py-3 px-3">Commission</th><th class="py-3 px-3">Refunds</th><th class="py-3 px-3">Net payable</th><th class="py-3 px-3">Settlement</th></tr></thead>
+          <tbody>${shops
+            .filter((s) => s.status === "Active")
+            .map((s) => {
+              const g = Math.round(60000 + Math.random() * 300000);
+              const c = Math.round(g * 0.1);
+              const r = Math.round(g * 0.02);
+              return `<tr class="border-b border-gray-50"><td class="py-2.5 px-3 font-medium">${s.name}</td><td class="py-2.5 px-3">${formatINR(g)}</td><td class="py-2.5 px-3 text-indigo-600">${formatINR(c)}</td><td class="py-2.5 px-3 text-brand-600">− ${formatINR(r)}</td><td class="py-2.5 px-3 font-semibold">${formatINR(g - c - r)}</td><td class="py-2.5 px-3"><span class="text-[11px] bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full">Pending</span></td></tr>`;
+            })
+            .join("")}</tbody>
+        </table>
+      </div>
+      <p class="text-[11px] text-gray-400 mt-3">Commission % and settlement frequency are configuration values, shown here as sample placeholders.</p>`;
+      }
+
+      function viewCustomers() {
+        return `<div class="mb-5"><h1 class="font-display text-2xl">Customers</h1><p class="text-sm text-gray-500">Platform-wide customer accounts</p></div>
+      <div class="bg-white rounded-2xl ring-1 ring-black/5 p-2 overflow-x-auto">
+        <table class="w-full text-sm min-w-[560px]"><thead><tr class="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100"><th class="py-3 px-3">Customer</th><th class="py-3 px-3">Email</th><th class="py-3 px-3">Orders</th><th class="py-3 px-3">Spent</th><th class="py-3 px-3">Joined</th></tr></thead>
+        <tbody>${[
+          ["Ananya Kapoor", "ananya.k@email.com", 8, 18400, "Jan 2025"],
+          ["Vikram Shah", "vikram.s@email.com", 3, 5200, "Mar 2025"],
+          ["Meera Joshi", "meera.j@email.com", 12, 26800, "Nov 2024"],
+          ["Karan Patel", "karan.p@email.com", 1, 999, "Dec 2025"],
+        ]
+          .map(
+            (r) =>
+              `<tr class="border-b border-gray-50"><td class="py-2.5 px-3 font-medium">${r[0]}</td><td class="py-2.5 px-3 text-xs text-gray-500">${r[1]}</td><td class="py-2.5 px-3">${r[2]}</td><td class="py-2.5 px-3 font-semibold">${formatINR(r[3])}</td><td class="py-2.5 px-3 text-xs">${r[4]}</td></tr>`,
+          )
+          .join("")}</tbody></table>
+      </div>`;
+      }
+
+      function viewConfig() {
+        return `
+      <div class="mb-5"><h1 class="font-display text-2xl">Platform configuration</h1><p class="text-sm text-gray-500">Business rules are configurable — sample values shown</p></div>
+      <div class="grid md:grid-cols-2 gap-4">
+        <div class="bg-white rounded-2xl ring-1 ring-black/5 p-5">
+          <h3 class="font-semibold mb-3">Commission & settlement</h3>
+          <label class="text-xs font-semibold text-gray-500">Default commission %</label>
+          <input value="10" class="w-full mt-1 mb-3 rounded-xl border border-gray-200 px-3 py-2.5 text-sm">
+          <label class="text-xs font-semibold text-gray-500">Settlement cycle</label>
+          <select class="w-full mt-1 mb-3 rounded-xl border border-gray-200 px-3 py-2.5 text-sm"><option>Weekly (T+7)</option><option>Fortnightly</option><option>Monthly</option></select>
+          <button onclick="toast('Configuration saved (demo)')" class="bg-indigo-600 text-white text-sm font-semibold px-4 py-2.5 rounded-full">Save</button>
+        </div>
+        <div class="bg-white rounded-2xl ring-1 ring-black/5 p-5">
+          <h3 class="font-semibold mb-3">Marketplace rules</h3>
+          <div class="space-y-2 text-sm">
+            <label class="flex items-center justify-between border border-gray-100 rounded-xl px-3 py-2.5">Product moderation required <input type="checkbox" checked class="accent-indigo-500"></label>
+            <label class="flex items-center justify-between border border-gray-100 rounded-xl px-3 py-2.5">Require shop verification <input type="checkbox" checked class="accent-indigo-500"></label>
+            <label class="flex items-center justify-between border border-gray-100 rounded-xl px-3 py-2.5">Default return window (days) <input value="7" class="w-16 text-right border border-gray-200 rounded px-2 py-1"></label>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl ring-1 ring-black/5 p-5 md:col-span-2">
+          <h3 class="font-semibold mb-3">Categories & attributes</h3>
+          <div class="flex flex-wrap gap-2">${window.SHOPKID.CATEGORIES.map((c) => `<span class="text-xs bg-cream ring-1 ring-black/5 px-3 py-1 rounded-full">${c.emoji} ${c.label}</span>`).join("")}<button onclick="toast('Add category (demo)')" class="text-xs font-semibold text-indigo-600 px-2">+ Add</button></div>
+          <p class="text-[11px] text-gray-400 mt-3">Banners, promotions, notification templates and delivery settings are also managed here in production.</p>
+        </div>
+      </div>`;
+      }
+
+      function render() {
+        const el = document.getElementById("admin-body");
+        const map = {
+          overview: viewOverview,
+          shops: viewShops,
+          products: viewProducts,
+          orders: viewOrders,
+          finance: viewFinance,
+          customers: viewCustomers,
+          config: viewConfig,
+        };
+        el.innerHTML = map[view]();
+        el.classList.remove("fade-in");
+        void el.offsetWidth;
+        el.classList.add("fade-in");
+      }
+      function toast(msg) {
+        document.querySelectorAll(".sk-toast").forEach((e) => e.remove());
+        const t = document.createElement("div");
+        t.className =
+          "sk-toast fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] bg-ink text-white text-sm px-5 py-3 rounded-full shadow-xl fade-in";
+        t.textContent = msg;
+        document.body.appendChild(t);
+        setTimeout(() => t.remove(), 2200);
+      }
+      render();
+    </script>
+  </body>
+</html>

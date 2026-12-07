@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ShopKid — Kids Fashion Marketplace</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="assets/js/tailwind-config.js"></script>
+    <link rel="stylesheet" href="assets/css/app.css" />
+  </head>
+  <body class="font-body">
+    <div id="site-header"></div>
+
+    <!-- HERO -->
+    <section class="relative overflow-hidden">
+      <div class="blob w-80 h-80 bg-brand-300 -top-16 -left-10"></div>
+      <div class="blob w-96 h-96 bg-mint-200 top-10 right-0"></div>
+      <div
+        class="max-w-7xl mx-auto px-4 py-10 md:py-16 grid md:grid-cols-2 gap-10 items-center relative"
+      >
+        <div>
+          <span
+            class="inline-flex items-center gap-2 bg-white text-brand-600 text-xs font-semibold px-3 py-1.5 rounded-full ring-1 ring-brand-100 mb-4"
+          >
+            ✨ 5 trusted shops near you in Mumbai
+          </span>
+          <h1 class="font-display text-4xl md:text-6xl leading-[1.05] text-ink">
+            Little looks,<br /><span class="text-brand-500">big moments.</span>
+          </h1>
+          <p class="mt-4 text-gray-600 max-w-md leading-relaxed">
+            Discover birthday frocks, festive ethnic wear and everyday comfort —
+            from multiple independent kids-fashion shops, all in one place. Shop
+            online or pick up from the store.
+          </p>
+          <div class="mt-6 flex flex-wrap gap-3">
+            <a
+              href="products.html"
+              class="bg-brand-500 hover:bg-brand-600 text-white font-semibold px-6 py-3 rounded-full shadow-soft transition"
+              >Shop the collection</a
+            >
+            <a
+              href="shops.html"
+              class="bg-white hover:bg-cream text-ink font-semibold px-6 py-3 rounded-full ring-1 ring-black/5 transition flex items-center gap-2"
+            >
+              <svg
+                class="w-4 h-4 text-mint-500"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M17.657 16.657L13.414 20.9a2 2 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+                />
+                <circle cx="12" cy="11" r="2.5" />
+              </svg>
+              Shops near you
+            </a>
+          </div>
+          <div class="mt-8 flex items-center gap-6 text-sm">
+            <div>
+              <p class="font-bold text-ink text-lg">30+</p>
+              <p class="text-gray-500 text-xs">Kidswear styles</p>
+            </div>
+            <div class="w-px h-8 bg-gray-200"></div>
+            <div>
+              <p class="font-bold text-ink text-lg">5</p>
+              <p class="text-gray-500 text-xs">Independent shops</p>
+            </div>
+            <div class="w-px h-8 bg-gray-200"></div>
+            <div>
+              <p class="font-bold text-ink text-lg">4.7★</p>
+              <p class="text-gray-500 text-xs">Avg. shop rating</p>
+            </div>
+          </div>
+        </div>
+        <div class="relative">
+          <div class="grid grid-cols-2 gap-3">
+            <img
+              src="assets/images/image-big.png"
+              class="rounded-3xl w-full h-full object-cover shadow-soft"
+              alt=""
+            />
+            <div class="grid gap-3">
+              <img
+                src="assets/images/image-large.png"
+                class="rounded-3xl w-full object-cover shadow-soft"
+                alt=""
+              />
+              <img
+                src="assets/images/image-big-banner.png"
+                class="rounded-3xl w-full object-cover shadow-soft"
+                alt=""
+              />
+            </div>
+          </div>
+          <div
+            class="absolute -bottom-4 -left-4 bg-white rounded-2xl shadow-soft px-4 py-3 flex items-center gap-2"
+          >
+            <span
+              class="w-9 h-9 rounded-full bg-mint-100 grid place-items-center text-mint-600"
+              >🚚</span
+            >
+            <div>
+              <p class="text-xs font-semibold text-ink">Delivery or pickup</p>
+              <p class="text-[11px] text-gray-500">
+                Choose per shop at checkout
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SHOP BY CATEGORY -->
+    <section class="max-w-7xl mx-auto px-4 py-10">
+      <div class="flex items-end justify-between mb-5">
+        <div>
+          <h2 class="font-display text-2xl md:text-3xl text-ink">
+            Shop by category
+          </h2>
+          <p class="text-sm text-gray-500">
+            Find the perfect look for every occasion
+          </p>
+        </div>
+        <a
+          href="products.html"
+          class="text-sm font-semibold text-brand-600 hover:underline"
+          >View all →</a
+        >
+      </div>
+      <div
+        id="category-grid"
+        class="grid grid-cols-4 md:grid-cols-8 gap-3"
+      ></div>
+    </section>
+
+    <!-- DISCOVER SHOPS NEAR YOU -->
+    <section class="bg-white border-y border-black/5">
+      <div class="max-w-7xl mx-auto px-4 py-12">
+        <div class="flex items-end justify-between mb-6">
+          <div>
+            <h2 class="font-display text-2xl md:text-3xl text-ink">
+              Discover shops near you
+            </h2>
+            <p class="text-sm text-gray-500">
+              Independent boutiques around Bandra & Juhu · pickup & returns
+              available
+            </p>
+          </div>
+          <a
+            href="shops.html"
+            class="text-sm font-semibold text-brand-600 hover:underline shrink-0"
+            >All shops →</a
+          >
+        </div>
+        <div
+          id="shop-grid"
+          class="grid sm:grid-cols-2 lg:grid-cols-3 gap-5"
+        ></div>
+      </div>
+    </section>
+
+    <!-- FEATURED PRODUCTS -->
+    <section class="max-w-7xl mx-auto px-4 py-12">
+      <div class="flex items-end justify-between mb-6">
+        <div>
+          <h2 class="font-display text-2xl md:text-3xl text-ink">
+            Featured picks
+          </h2>
+          <p class="text-sm text-gray-500">
+            Hand-picked from our participating shops
+          </p>
+        </div>
+        <a
+          href="products.html"
+          class="text-sm font-semibold text-brand-600 hover:underline"
+          >See all products →</a
+        >
+      </div>
+      <div
+        id="featured-grid"
+        class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
+      ></div>
+    </section>
+
+    <!-- TRENDING COLLECTIONS -->
+    <section class="bg-brand-50/60">
+      <div class="max-w-7xl mx-auto px-4 py-12">
+        <h2 class="font-display text-2xl md:text-3xl text-ink mb-1">
+          Trending collections
+        </h2>
+        <p class="text-sm text-gray-500 mb-6">
+          Shop the mood, mix shops in one cart
+        </p>
+        <div class="grid md:grid-cols-3 gap-5">
+          <a
+            href="products.html?cat=birthday"
+            class="group relative rounded-3xl overflow-hidden aspect-[16/10]"
+          >
+            <img
+              src="assets/images/banner.png"
+              class="w-full h-full object-cover group-hover:scale-105 transition"
+              alt=""
+            />
+            <div
+              class="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent flex items-end p-5"
+            >
+              <div>
+                <p class="text-white/80 text-xs">Collection</p>
+                <h3 class="font-display text-2xl text-white">Birthday Party</h3>
+              </div>
+            </div>
+          </a>
+          <a
+            href="products.html?cat=festive"
+            class="group relative rounded-3xl overflow-hidden aspect-[16/10]"
+          >
+            <img
+              src="assets/images/image-big-banner.png"
+              class="w-full h-full object-cover group-hover:scale-105 transition"
+              alt=""
+            />
+            <div
+              class="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent flex items-end p-5"
+            >
+              <div>
+                <p class="text-white/80 text-xs">Collection</p>
+                <h3 class="font-display text-2xl text-white">
+                  Wedding & Festive
+                </h3>
+              </div>
+            </div>
+          </a>
+          <a
+            href="products.html?cat=casual"
+            class="group relative rounded-3xl overflow-hidden aspect-[16/10]"
+          >
+            <img
+              src="assets/images/image-large.png"
+              class="w-full h-full object-cover group-hover:scale-105 transition"
+              alt=""
+            />
+            <div
+              class="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent flex items-end p-5"
+            >
+              <div>
+                <p class="text-white/80 text-xs">Collection</p>
+                <h3 class="font-display text-2xl text-white">
+                  Summer Everyday
+                </h3>
+              </div>
+            </div>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- NEARBY / MAP BAND -->
+    <section class="max-w-7xl mx-auto px-4 py-12">
+      <div
+        class="rounded-3xl bg-ink text-white overflow-hidden grid md:grid-cols-2"
+      >
+        <div class="p-8 md:p-12">
+          <h2 class="font-display text-2xl md:text-3xl">
+            Shopping should fit your day.
+          </h2>
+          <p class="mt-3 text-gray-300 leading-relaxed">
+            See how far each shop is, whether it offers pickup, local delivery
+            or eligible returns — before you buy.
+          </p>
+          <div class="mt-6 space-y-3">
+            <div
+              class="flex items-center gap-3 bg-white/5 rounded-xl px-4 py-3"
+            >
+              <span class="text-mint-300">📍</span>
+              <p class="text-sm">
+                Straight-line distance shown separately from travel time
+              </p>
+            </div>
+            <div
+              class="flex items-center gap-3 bg-white/5 rounded-xl px-4 py-3"
+            >
+              <span class="text-mint-300">🏬</span>
+              <p class="text-sm">
+                Pickup availability is set by each shop, not assumed
+              </p>
+            </div>
+            <div
+              class="flex items-center gap-3 bg-white/5 rounded-xl px-4 py-3"
+            >
+              <span class="text-mint-300">↩</span>
+              <p class="text-sm">
+                Returns only where the shop explicitly supports them
+              </p>
+            </div>
+          </div>
+          <a
+            href="shops.html"
+            class="inline-block mt-6 bg-white text-ink font-semibold px-6 py-3 rounded-full hover:bg-cream transition"
+            >Explore nearby shops</a
+          >
+        </div>
+        <div class="relative bg-white/5 min-h-[280px] grid place-items-center">
+          <img
+            src="assets/images/map.png"
+            class="w-full h-full object-cover opacity-90"
+            alt="Map"
+          />
+          <div
+            class="absolute top-6 left-6 bg-white text-ink rounded-2xl shadow-soft px-4 py-3"
+          >
+            <p class="text-xs text-gray-500">Closest shop</p>
+            <p class="font-semibold text-sm">
+              Little Bloom · <span class="text-mint-600">2.1 km</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="site-footer"></div>
+
+    <script src="assets/js/data.js"></script>
+    <script src="assets/js/layout.js"></script>
+    <script>
+      const { CATEGORIES, SHOPS, PRODUCTS, formatINR, stars } = window.SHOPKID;
+
+      // categories
+      document.getElementById("category-grid").innerHTML = CATEGORIES.map(
+        (c) => `
+      <a href="products.html?cat=${c.key}" class="group flex flex-col items-center gap-2">
+        <div class="w-full aspect-square rounded-2xl overflow-hidden shadow-sm ring-1 ring-black/5 group-hover:-translate-y-1 transition" style="background:#${c.color}">
+          <img src="${c.image}" alt="${c.label}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" onerror="this.remove()" />
+        </div>
+        <span class="text-[11px] md:text-xs font-medium text-center text-gray-700 leading-tight">${c.label}</span>
+      </a>`,
+      ).join("");
+
+      // shops
+      document.getElementById("shop-grid").innerHTML = SHOPS.slice(0, 3)
+        .map(
+          (s) => `
+      <a href="shop.html?id=${s.id}" class="group bg-white rounded-2xl overflow-hidden ring-1 ring-black/5 hover:shadow-xl transition">
+        <div class="relative h-36 overflow-hidden">
+          <img src="${s.cover}" class="w-full h-full object-cover group-hover:scale-105 transition" alt="">
+          <span class="absolute top-3 left-3 ${s.open ? "bg-mint-500" : "bg-gray-500"} text-white text-[11px] font-semibold px-2 py-0.5 rounded-full">${s.open ? "Open now" : "Closed"}</span>
+        </div>
+        <div class="p-4">
+          <div class="flex items-start gap-3 -mt-8">
+            <img src="${s.image}" class="w-14 h-14 rounded-xl ring-4 ring-white object-cover shrink-0" alt="">
+            <div class="pt-6 min-w-0">
+              <h3 class="font-semibold text-ink truncate flex items-center gap-1">${s.name} ${s.verified ? '<span class="text-mint-500 text-xs">✓</span>' : ""}</h3>
+              <p class="text-xs text-gray-500">${s.area} · ${s.distance} km</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 mt-2 text-xs">
+            <span class="bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full font-medium">★ ${s.rating} (${s.ratingCount})</span>
+            ${s.pickup ? '<span class="bg-mint-50 text-mint-700 px-2 py-0.5 rounded-full font-medium">Pickup</span>' : ""}
+          </div>
+          <p class="text-xs text-gray-500 mt-2 line-clamp-1">${s.tagline}</p>
+        </div>
+      </a>`,
+        )
+        .join("");
+
+      // featured products
+      const featured = PRODUCTS.filter((p) => p.badge)
+        .concat(PRODUCTS.slice(0, 8))
+        .slice(0, 8);
+      document.getElementById("featured-grid").innerHTML = featured
+        .map(window.SHOPKID.productCard)
+        .join("");
+
+      renderHeader("home");
+      renderFooter();
+    </script>
+  </body>
+</html>

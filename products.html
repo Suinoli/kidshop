@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shop Products — ShopKid</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="assets/js/tailwind-config.js"></script>
+    <link rel="stylesheet" href="assets/css/app.css" />
+  </head>
+  <body class="font-body">
+    <div id="site-header"></div>
+
+    <main class="max-w-7xl mx-auto px-4 py-6">
+      <!-- breadcrumb -->
+      <nav class="text-xs text-gray-500 mb-3 flex items-center gap-1.5">
+        <a href="index.html" class="hover:text-brand-600">Home</a><span>/</span>
+        <span id="crumb" class="text-ink font-medium">All products</span>
+      </nav>
+
+      <div class="flex gap-6">
+        <!-- FILTERS -->
+        <aside id="filter-panel" class="hidden lg:block w-64 shrink-0">
+          <div
+            class="bg-white rounded-2xl ring-1 ring-black/5 p-4 sticky top-28 max-h-[calc(100vh-8rem)] overflow-y-auto no-scrollbar"
+          >
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="font-display text-lg">Filters</h2>
+              <button
+                onclick="clearFilters()"
+                class="text-xs text-brand-600 font-semibold hover:underline"
+              >
+                Clear all
+              </button>
+            </div>
+
+            <details open class="border-b border-gray-100 pb-3 mb-3">
+              <summary class="text-sm font-semibold cursor-pointer mb-2">
+                Category
+              </summary>
+              <div id="f-cat" class="space-y-1.5"></div>
+            </details>
+
+            <div class="border-b border-gray-100 pb-3 mb-3">
+              <p class="text-sm font-semibold mb-2">Gender</p>
+              <div id="f-gender" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
+            <div class="border-b border-gray-100 pb-3 mb-3">
+              <p class="text-sm font-semibold mb-2">Size</p>
+              <div id="f-size" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
+            <div class="border-b border-gray-100 pb-3 mb-3">
+              <p class="text-sm font-semibold mb-2">Age group</p>
+              <select
+                id="f-age"
+                class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2 outline-none focus:ring-2 focus:ring-brand-200"
+              >
+                <option value="">All ages</option>
+              </select>
+            </div>
+
+            <div class="border-b border-gray-100 pb-3 mb-3">
+              <div class="flex justify-between text-sm font-semibold mb-1">
+                <span>Price</span
+                ><span id="f-price-label" class="text-brand-600">₹5,000</span>
+              </div>
+              <input
+                id="f-price"
+                type="range"
+                min="0"
+                max="5000"
+                step="100"
+                value="5000"
+                class="w-full accent-brand-500"
+              />
+            </div>
+
+            <div class="border-b border-gray-100 pb-3 mb-3">
+              <p class="text-sm font-semibold mb-2">Shop</p>
+              <div id="f-shop" class="space-y-1.5"></div>
+            </div>
+
+            <div class="border-b border-gray-100 pb-3 mb-3">
+              <p class="text-sm font-semibold mb-2">Distance</p>
+              <select
+                id="f-distance"
+                class="w-full text-sm border border-gray-200 rounded-lg px-2 py-2 outline-none focus:ring-2 focus:ring-brand-200"
+              >
+                <option value="99">Any distance</option>
+                <option value="3">Within 3 km</option>
+                <option value="5">Within 5 km</option>
+                <option value="8">Within 8 km</option>
+              </select>
+            </div>
+
+            <div>
+              <p class="text-sm font-semibold mb-2">Fulfilment</p>
+              <label class="flex items-center gap-2 text-sm py-1 cursor-pointer"
+                ><input
+                  type="checkbox"
+                  id="f-delivery"
+                  class="accent-brand-500 rounded"
+                />
+                Delivery available</label
+              >
+              <label class="flex items-center gap-2 text-sm py-1 cursor-pointer"
+                ><input
+                  type="checkbox"
+                  id="f-pickup"
+                  class="accent-brand-500 rounded"
+                />
+                Pickup available</label
+              >
+              <label class="flex items-center gap-2 text-sm py-1 cursor-pointer"
+                ><input
+                  type="checkbox"
+                  id="f-returns"
+                  class="accent-brand-500 rounded"
+                />
+                Eligible returns</label
+              >
+            </div>
+          </div>
+        </aside>
+
+        <!-- RESULTS -->
+        <section class="flex-1 min-w-0">
+          <div class="flex items-center justify-between gap-3 mb-4">
+            <div>
+              <h1
+                class="font-display text-2xl md:text-3xl text-ink"
+                id="result-title"
+              >
+                All products
+              </h1>
+              <p class="text-sm text-gray-500">
+                <span id="result-count">0</span> products from multiple shops
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button
+                onclick="
+                  document
+                    .getElementById('filter-panel')
+                    .classList.toggle('hidden')
+                "
+                class="lg:hidden text-sm font-semibold bg-white ring-1 ring-black/5 rounded-full px-4 py-2"
+              >
+                Filters
+              </button>
+              <select
+                id="sort"
+                class="text-sm border border-gray-200 rounded-full px-3 py-2 outline-none focus:ring-2 focus:ring-brand-200 bg-white"
+              >
+                <option value="recommended">Recommended</option>
+                <option value="price-asc">Price: Low to High</option>
+                <option value="price-desc">Price: High to Low</option>
+                <option value="new">New arrivals</option>
+                <option value="rating">Best selling</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="active-chips" class="flex flex-wrap gap-2 mb-4"></div>
+          <div
+            id="results"
+            class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4"
+          ></div>
+          <div id="empty" class="hidden text-center py-20">
+            <p class="text-5xl mb-3">🔍</p>
+            <p class="font-semibold text-lg">No products match your filters</p>
+            <p class="text-sm text-gray-500 mb-4">
+              Try widening the price range or clearing filters.
+            </p>
+            <button
+              onclick="clearFilters()"
+              class="bg-brand-500 text-white px-5 py-2.5 rounded-full text-sm font-semibold"
+            >
+              Clear filters
+            </button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <div id="site-footer"></div>
+
+    <script src="assets/js/data.js"></script>
+    <script src="assets/js/layout.js"></script>
+    <script>
+      const {
+        PRODUCTS,
+        CATEGORIES,
+        SHOPS,
+        SIZES,
+        AGE_GROUPS,
+        getShop,
+        productCard,
+      } = window.SHOPKID;
+      const params = new URLSearchParams(location.search);
+      const urlCat = params.get("cat");
+      const urlShop = params.get("id") || params.get("shop");
+      const urlQ = (params.get("q") || "").toLowerCase();
+
+      // Build filter UIs
+      document.getElementById("f-cat").innerHTML = CATEGORIES.map(
+        (c) => `
+      <label class="flex items-center justify-between text-sm cursor-pointer py-0.5">
+        <span class="flex items-center gap-2"><input type="checkbox" value="${c.key}" class="f-cat accent-brand-500 rounded" ${urlCat === c.key ? "checked" : ""}> ${c.emoji} ${c.label}</span>
+      </label>`,
+      ).join("");
+
+      document.getElementById("f-gender").innerHTML = [
+        "girls",
+        "boys",
+        "unisex",
+      ]
+        .map(
+          (g) => `
+      <label class="text-xs capitalize cursor-pointer"><input type="checkbox" value="${g}" class="f-gender accent-brand-500 rounded mr-1">${g}</label>`,
+        )
+        .join("");
+
+      document.getElementById("f-size").innerHTML = SIZES.map(
+        (s) => `
+      <label class="text-xs cursor-pointer"><input type="checkbox" value="${s}" class="f-size accent-brand-500 rounded mr-1">${s}</label>`,
+      ).join("");
+
+      const ageSel = document.getElementById("f-age");
+      AGE_GROUPS.forEach((a) =>
+        ageSel.insertAdjacentHTML(
+          "beforeend",
+          `<option value="${a}">${a}</option>`,
+        ),
+      );
+
+      document.getElementById("f-shop").innerHTML = SHOPS.map(
+        (s) => `
+      <label class="flex items-center justify-between text-sm cursor-pointer py-0.5">
+        <span class="flex items-center gap-2"><input type="checkbox" value="${s.id}" class="f-shop accent-brand-500 rounded" ${urlShop === s.id ? "checked" : ""}> ${s.name}</span>
+        <span class="text-[11px] text-gray-400">${s.distance}km</span>
+      </label>`,
+      ).join("");
+
+      function checkedVals(cls) {
+        return [...document.querySelectorAll("." + cls + ":checked")].map(
+          (e) => e.value,
+        );
+      }
+
+      function currentState() {
+        return {
+          cats: checkedVals("f-cat"),
+          genders: checkedVals("f-gender"),
+          sizes: checkedVals("f-size"),
+          shops: checkedVals("f-shop"),
+          age: ageSel.value,
+          maxPrice: +document.getElementById("f-price").value,
+          distance: +document.getElementById("f-distance").value,
+          delivery: document.getElementById("f-delivery").checked,
+          pickup: document.getElementById("f-pickup").checked,
+          returns: document.getElementById("f-returns").checked,
+          sort: document.getElementById("sort").value,
+        };
+      }
+
+      function apply() {
+        const s = currentState();
+        let list = PRODUCTS.filter((p) => {
+          const shop = getShop(p.shopId);
+          if (
+            urlQ &&
+            !(
+              p.name.toLowerCase().includes(urlQ) ||
+              shop.name.toLowerCase().includes(urlQ) ||
+              p.category.includes(urlQ)
+            )
+          )
+            return false;
+          if (s.cats.length && !s.cats.includes(p.category)) return false;
+          if (s.genders.length && !s.genders.includes(p.gender)) return false;
+          if (s.sizes.length && !p.sizes.some((z) => s.sizes.includes(z)))
+            return false;
+          if (s.shops.length && !s.shops.includes(p.shopId)) return false;
+          if (s.age && p.age !== s.age) return false;
+          if (p.price > s.maxPrice) return false;
+          if (shop.distance > s.distance) return false;
+          if (s.delivery && !shop.homeDelivery) return false;
+          if (s.pickup && !shop.pickup) return false;
+          if (s.returns && !shop.returns) return false;
+          return true;
+        });
+
+        if (s.sort === "price-asc") list.sort((a, b) => a.price - b.price);
+        if (s.sort === "price-desc") list.sort((a, b) => b.price - a.price);
+        if (s.sort === "rating") list.sort((a, b) => b.rating - a.rating);
+        if (s.sort === "new")
+          list.sort((a, b) => (b.badge === "New") - (a.badge === "New"));
+
+        render(list, s);
+      }
+
+      function render(list, s) {
+        document.getElementById("result-count").textContent = list.length;
+        document.getElementById("results").innerHTML = list
+          .map(productCard)
+          .join("");
+        document
+          .getElementById("empty")
+          .classList.toggle("hidden", list.length > 0);
+
+        // title
+        let title = "All products";
+        if (s.cats.length === 1)
+          title = CATEGORIES.find((c) => c.key === s.cats[0])?.label || title;
+        if (s.shops.length === 1) title = getShop(s.shops[0]).name;
+        document.getElementById("result-title").textContent = title;
+        document.getElementById("crumb").textContent = title;
+
+        // chips
+        const chips = [];
+        s.cats.forEach((c) =>
+          chips.push([
+            "Category: " + CATEGORIES.find((x) => x.key === c)?.label,
+            "cat",
+            c,
+          ]),
+        );
+        s.genders.forEach((g) => chips.push(["Gender: " + g, "gender", g]));
+        s.sizes.forEach((z) => chips.push(["Size: " + z, "size", z]));
+        s.shops.forEach((id) =>
+          chips.push(["Shop: " + getShop(id).name, "shop", id]),
+        );
+        if (s.age) chips.push(["Age: " + s.age, "age", s.age]);
+        if (s.maxPrice < 5000)
+          chips.push([
+            "Under " + window.SHOPKID.formatINR(s.maxPrice),
+            "price",
+            "",
+          ]);
+        document.getElementById("active-chips").innerHTML = chips
+          .map(
+            ([label, type, val]) => `
+        <span class="inline-flex items-center gap-1 bg-brand-50 text-brand-700 text-xs font-medium px-2.5 py-1 rounded-full">
+          ${label}<button onclick="removeChip('${type}','${val}')" class="hover:text-brand-900">✕</button>
+        </span>`,
+          )
+          .join("");
+      }
+
+      function removeChip(type, val) {
+        if (type === "cat")
+          document.querySelector(`.f-cat[value="${val}"]`).checked = false;
+        if (type === "gender")
+          document.querySelector(`.f-gender[value="${val}"]`).checked = false;
+        if (type === "size")
+          document.querySelector(`.f-size[value="${val}"]`).checked = false;
+        if (type === "shop")
+          document.querySelector(`.f-shop[value="${val}"]`).checked = false;
+        if (type === "age") ageSel.value = "";
+        if (type === "price") {
+          document.getElementById("f-price").value = 5000;
+          document.getElementById("f-price-label").textContent = "₹5,000";
+        }
+        apply();
+      }
+
+      function clearFilters() {
+        document
+          .querySelectorAll(".f-cat,.f-gender,.f-size,.f-shop")
+          .forEach((e) => (e.checked = false));
+        ageSel.value = "";
+        document.getElementById("f-price").value = 5000;
+        document.getElementById("f-price-label").textContent = "₹5,000";
+        document.getElementById("f-distance").value = "99";
+        ["f-delivery", "f-pickup", "f-returns"].forEach(
+          (id) => (document.getElementById(id).checked = false),
+        );
+        history.replaceState({}, "", "products.html");
+        apply();
+      }
+
+      document.getElementById("f-price").addEventListener("input", (e) => {
+        document.getElementById("f-price-label").textContent =
+          window.SHOPKID.formatINR(e.target.value);
+        apply();
+      });
+      document
+        .querySelectorAll(
+          ".f-cat,.f-gender,.f-size,.f-shop,#f-delivery,#f-pickup,#f-returns",
+        )
+        .forEach((e) => e.addEventListener("change", apply));
+      ["f-age", "f-distance", "sort"].forEach((id) =>
+        document.getElementById(id).addEventListener("change", apply),
+      );
+
+      renderHeader("home");
+      renderFooter();
+      apply();
+    </script>
+  </body>
+</html>

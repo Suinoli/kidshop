@@ -1,0 +1,51 @@
+{
+  "name": "api",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/api/app",
+  "tags": ["scope:api", "type:app"],
+  "targets": {
+    "serve": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": ".venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 8000",
+        "cwd": "apps/api"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": ".venv/bin/python -m pytest -q",
+        "cwd": "apps/api"
+      }
+    },
+    "db-init": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": ".venv/bin/python -m app.cli create-tables",
+        "cwd": "apps/api"
+      }
+    },
+    "seed": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": ".venv/bin/python -m app.cli seed",
+        "cwd": "apps/api"
+      }
+    },
+    "import-products": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": ".venv/bin/python -m app.cli import-products ../../products.csv --shop s1",
+        "cwd": "apps/api"
+      }
+    },
+    "import-customers": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": ".venv/bin/python -m app.cli import-customers ../../customers.csv --shop s1",
+        "cwd": "apps/api"
+      }
+    }
+  }
+}

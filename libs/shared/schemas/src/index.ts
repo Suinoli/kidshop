@@ -1,0 +1,180 @@
+import { z } from "zod";
+
+/**
+ * Shared domain schemas.
+ *
+ * Decisions encoded here:
+ * - CRM is a PER-SHOP relationship (`Customer.shopId`).
+ * - Cross-sell is an ASSISTED ORDER: the booking (referring) shop is
+ *   responsible for pickup & delivery (`fulfilmentShopId`).
+ * - The OWNING shop is the seller of record and pays the commission.
+ * - The referring shop is an agent earning a referral fee.
+ */
+
+export const ShopSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  area: z.string(),
+  distanceKm: z.number().nonnegative(),
+  commissionRate: z.number().min(0).max(1),
+});
+export type Shop = z.infer<typeof ShopSchema>;
+
+export const ProductSchema = z.object({
+  id: z.string(),
+  shopId: z.string(),
+  name: z.string(),
+  category: z.string(),
+  price: z.number().nonnegative(),
+  stock: z.number().int().nonnegative(),
+  sizes: z.array(z.string()).min(1),
+  emoji: z.string().default("👕"),
+});
+export type Product = z.infer<typeof ProductSchema>;
+
+export const VisitSchema = z.object({
+  date: z.string(),
+  items: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+});
+export type Visit = z.infer<typeof VisitSchema>;
+
+export const CustomerSchema = z.object({
+  id: z.string(),
+  shopId: z.string(),
+  name: z.string(),
+  mobile: z.string(),
+  visits: z.number().int().nonnegative(),
+  lastVisit: z.string(),
+  memberSince: z.string(),
+  totalSpend: z.number().nonnegative(),
+  orders: z.number().int().nonnegative(),
+  preferredCategory: z.string(),
+  notes: z.string().optional(),
+  history: z.array(VisitSchema),
+});
+export type Customer = z.infer<typeof CustomerSchema>;
+
+export const AssistedOrderStatusSchema = z.enum([
+  "booked",
+  "picked_up",
+  "out_for_delivery",
+  "completed",
+  "cancelled",
+]);
+export type AssistedOrderStatus = z.infer<typeof AssistedOrderStatusSchema>;
+
+export const AssistedOrderSchema = z.object({
+  id: z.string(),
+  productId: z.string(),
+  productName: z.string(),
+  /** Shop that owns the product & ships/holds it. Seller of record. */
+  owningShopId: z.string(),
+  /** Shop that booked the assisted order. Agent earning commission. */
+  referringShopId: z.string(),
+  /** Shop responsible for pickup & delivery (the booking shop — per decision). */
+  fulfilmentShopId: z.string(),
+  /** Invoicing shop (always the owning shop). */
+  sellerOfRecordShopId: z.string(),
+  price: z.number().nonnegative(),
+  commissionRate: z.number().min(0).max(1),
+  commissionAmount: z.number().nonnegative(),
+  /** Who pays the commission (owning shop, per decision). */
+  commissionPaidByShopId: z.string(),
+  customerId: z.string().optional(),
+  status: AssistedOrderStatusSchema,
+  createdAt: z.string(),
+});
+export type AssistedOrder = z.infer<typeof AssistedOrderSchema>;
+
+export const CreateAssistedOrderInputSchema = z.object({
+  productId: z.string(),
+  referringShopId: z.string(),
+  customerId: z.string().optional(),
+});
+export type CreateAssistedOrderInput = z.infer<typeof CreateAssistedOrderInputSchema>;
+
+export const CustomerSummarySchema = z.object({
+  total: z.number().int().nonnegative(),
+  repeatRate: z.number().min(0).max(100),
+  newThisMonth: z.number().int().nonnegative(),
+  avgSpend: z.number().nonnegative(),
+});
+export type CustomerSummary = z.infer<typeof CustomerSummarySchema>;
+
+/* ------------------------------------------------------------------ */
+/* Staff, auth & permissions (seller app)                              */
+/* ------------------------------------------------------------------ */
+
+export const StaffRoleSchema = z.enum(["store_admin", "manager", "cashier", "inventory"]);
+export type StaffRole = z.infer<typeof StaffRoleSchema>;
+
+export const PermissionSchema = z.enum([
+  "pos.billing",
+  "orders.manage",
+  "inventory.manage",
+  "products.manage",
+  "reports.view",
+  "staff.manage",
+  "settings.manage",
+]);
+export type Permission = z.infer<typeof PermissionSchema>;
+
+export const ROLE_PERMISSIONS: Record<StaffRole, Permission[]> = {
+  store_admin: [
+    "pos.billing",
+    "orders.manage",
+    "inventory.manage",
+    "products.manage",
+    "reports.view",
+    "staff.manage",
+    "settings.manage",
+  ],
+  manager: [
+    "pos.billing",
+    "orders.manage",
+    "inventory.manage",
+    "products.manage",
+    "reports.view",
+  ],
+  cashier: ["pos.billing"],
+  inventory: ["inventory.manage", "products.manage"],
+};
+
+export const EmployeeStatusSchema = z.enum(["active", "invited", "disabled"]);
+export type EmployeeStatus = z.infer<typeof EmployeeStatusSchema>;
+
+export const EmployeeSchema = z.object({
+  id: z.string(),
+  shopId: z.string(),
+  name: z.string(),
+  email: z.string().email(),
+  phone: z.string(),
+  role: StaffRoleSchema,
+  permissions: z.array(PermissionSchema),
+  status: EmployeeStatusSchema,
+  createdAt: z.string(),
+});
+export type Employee = z.infer<typeof EmployeeSchema>;
+
+export const CreateEmployeeInputSchema = z.object({
+  name: z.string().min(2, "Name must be at least 2 characters"),
+  email: z.string().email("Enter a valid email"),
+  phone: z.string().min(8, "Enter a valid phone number"),
+  role: StaffRoleSchema,
+  permissions: z.array(PermissionSchema).min(1, "Select at least one permission"),
+});
+export type CreateEmployeeInput = z.infer<typeof CreateEmployeeInputSchema>;
+
+export const LoginInputSchema = z.object({
+  email: z.string().email("Enter a valid email"),
+  password: z.string().min(6, "Password must be at least 6 characters"),
+});
+export type LoginInput = z.infer<typeof LoginInputSchema>;
+
+export const SessionSchema = z.object({
+  token: z.string(),
+  employee: EmployeeSchema,
+});
+export type Session = z.infer<typeof SessionSchema>;
+

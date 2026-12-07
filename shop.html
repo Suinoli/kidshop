@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shop Profile — ShopKid</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="assets/js/tailwind-config.js"></script>
+    <link rel="stylesheet" href="assets/css/app.css" />
+  </head>
+  <body class="font-body">
+    <div id="site-header"></div>
+    <main id="shop-page" class="max-w-7xl mx-auto px-4 py-6"></main>
+    <div id="site-footer"></div>
+
+    <script src="assets/js/data.js"></script>
+    <script src="assets/js/layout.js"></script>
+    <script>
+      const {
+        SHOPS,
+        PRODUCTS,
+        getShop,
+        formatINR,
+        stars,
+        GOOGLE_REVIEWS,
+        PLATFORM_REVIEWS,
+        CATEGORIES,
+      } = window.SHOPKID;
+      const id = new URLSearchParams(location.search).get("id") || "s1";
+      const s = getShop(id) || SHOPS[0];
+      const items = PRODUCTS.filter((p) => p.shopId === s.id);
+
+      const dRow = (label, value) =>
+        `<div><dt class="text-[11px] uppercase tracking-wide text-gray-400">${label}</dt><dd class="text-sm font-medium text-ink mt-0.5">${value}</dd></div>`;
+      const chips = (list, tone = "cream") =>
+        list
+          .map(
+            (x) =>
+              `<span class="text-xs ${
+                tone === "cream"
+                  ? "bg-cream ring-1 ring-black/5"
+                  : "bg-brand-50 text-brand-700"
+              } px-3 py-1 rounded-full">${x}</span>`,
+          )
+          .join("");
+
+      document.getElementById("shop-page").innerHTML = `
+    <!-- cover -->
+    <div class="rounded-3xl overflow-hidden ring-1 ring-black/5 bg-white">
+      <div class="relative h-52 md:h-72 bg-cream">
+        <img src="${s.cover}" class="shop-cover-img w-full h-full object-cover" alt="${s.name} storefront">
+        <div class="absolute inset-0 bg-gradient-to-t from-black/40 via-black/10 to-transparent"></div>
+        <div class="absolute bottom-3 right-3 flex gap-2">
+          <button onclick="showTab('about')" class="text-[11px] font-semibold bg-white/90 backdrop-blur text-ink px-3 py-1.5 rounded-full hover:bg-white transition">📷 ${(s.gallery || []).length} photos</button>
+          <span class="text-[11px] font-semibold bg-white/90 backdrop-blur text-ink px-3 py-1.5 rounded-full">${s.distance} km away</span>
+        </div>
+      </div>
+      <div class="relative z-10 px-5 md:px-8 pb-6 pt-3">
+        <div class="flex flex-col md:flex-row md:items-end gap-4">
+          <img src="${s.logo || s.image}" class="relative z-20 -mt-16 md:-mt-14 w-24 h-24 rounded-2xl ring-4 ring-white shadow-soft object-cover shrink-0" alt="${s.name} logo">
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="font-display text-3xl text-ink">${s.name}</h1>
+              ${s.verified ? '<span class="text-[11px] bg-mint-50 text-mint-700 font-semibold px-2 py-0.5 rounded-full">✓ Verified shop</span>' : '<span class="text-[11px] bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">New shop</span>'}
+              <span class="text-[11px] ${s.open ? "bg-mint-500" : "bg-gray-400"} text-white font-semibold px-2 py-0.5 rounded-full">${s.open ? "Open now" : "Closed"}</span>
+            </div>
+            <p class="text-sm text-gray-500 mt-1">${s.tagline}</p>
+            <div class="flex flex-wrap items-center gap-2 mt-2 text-xs">
+              <span class="bg-amber-50 text-amber-700 px-2 py-1 rounded-full font-medium">★ ${s.platformRating} platform (${s.platformCount})</span>
+              <span class="bg-white ring-1 ring-black/5 text-gray-600 px-2 py-1 rounded-full">Google ${s.gRating} (${s.gCount})</span>
+              <span class="bg-white ring-1 ring-black/5 text-gray-600 px-2 py-1 rounded-full">📍 ${s.area} · ${s.distance} km</span>
+              <span class="bg-white ring-1 ring-black/5 text-gray-600 px-2 py-1 rounded-full">🕒 ${s.hours}</span>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="followShop()" id="follow-btn" class="text-sm font-semibold px-4 py-2.5 rounded-full bg-brand-500 text-white hover:bg-brand-600 transition">Follow shop</button>
+            <button onclick="directions()" class="text-sm font-semibold px-4 py-2.5 rounded-full bg-white ring-1 ring-black/5 hover:bg-cream transition">Get directions</button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2 mt-4">
+          ${s.specialities.map((x) => `<span class="text-xs bg-brand-50 text-brand-700 px-3 py-1 rounded-full font-medium">${x}</span>`).join("")}
+        </div>
+
+        <!-- at a glance -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4">
+          <div class="bg-cream rounded-xl px-3 py-2"><p class="font-bold text-ink">${s.stats?.followers ?? "—"}</p><p class="text-[11px] text-gray-500">Followers</p></div>
+          <div class="bg-cream rounded-xl px-3 py-2"><p class="font-bold text-ink">${items.length}</p><p class="text-[11px] text-gray-500">Products in store</p></div>
+          <div class="bg-cream rounded-xl px-3 py-2"><p class="font-bold text-ink">${s.stats?.sold ?? "—"}</p><p class="text-[11px] text-gray-500">Orders fulfilled</p></div>
+          <div class="bg-cream rounded-xl px-3 py-2"><p class="font-bold text-ink">${s.stats?.response ?? "—"}</p><p class="text-[11px] text-gray-500">Avg. reply time</p></div>
+        </div>
+
+        <!-- fulfilment quick facts -->
+        <div class="flex flex-wrap gap-x-5 gap-y-2 mt-3 text-xs text-gray-600">
+          <span class="flex items-center gap-1.5"><span class="svc-icon svc-icon--sm ${s.pickup ? "svc-pickup" : "svc-pickup opacity-30"}" role="img" aria-label="Pickup"></span>${s.pickup ? "Store pickup available" : "Pickup not available"}</span>
+          <span class="flex items-center gap-1.5"><span class="svc-icon svc-icon--sm svc-delivery" role="img" aria-label="Delivery"></span>${s.homeDelivery ? "Home delivery" : "No home delivery"}${s.localDelivery ? " · local" : ""}</span>
+          <span class="flex items-center gap-1.5"><span class="svc-icon svc-icon--sm ${s.returns ? "svc-return" : "svc-return opacity-30"}" role="img" aria-label="Returns"></span>${s.returns ? "Eligible returns" : "No returns here"}</span>
+          <span class="flex items-center gap-1.5"><span class="svc-icon svc-icon--sm svc-payment" role="img" aria-label="Payments"></span>${(s.payments || []).join(" · ")}</span>
+          <span>🕒 ${s.hours}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- tabs -->
+    <div class="flex items-center gap-1 mt-6 border-b border-gray-200 sticky top-[104px] bg-cream/90 backdrop-blur z-10 py-1">
+      <button data-tab="products" class="tab-btn px-4 py-2 text-sm font-semibold text-brand-600 border-b-2 border-brand-500">Products <span class="text-gray-400">(${items.length})</span></button>
+      <button data-tab="about" class="tab-btn px-4 py-2 text-sm font-medium text-gray-500 hover:text-ink">About &amp; details</button>
+      <button data-tab="reviews" class="tab-btn px-4 py-2 text-sm font-medium text-gray-500 hover:text-ink">Reviews</button>
+      <button data-tab="location" class="tab-btn px-4 py-2 text-sm font-medium text-gray-500 hover:text-ink">Location</button>
+    </div>
+
+    <!-- PRODUCTS -->
+    <section data-panel="products" class="pt-6 fade-in">
+      <div class="flex flex-wrap items-center gap-2 mb-4">
+        <span class="text-xs font-semibold text-gray-500 mr-1">Filter:</span>
+        <button onclick="filterShop('all')" class="shop-filter pill-active text-xs px-3 py-1.5 rounded-full font-medium">All</button>
+        ${[...new Set(items.map((p) => p.category))].map((c) => `<button onclick="filterShop('${c}')" data-cat="${c}" class="shop-filter text-xs px-3 py-1.5 rounded-full font-medium bg-white ring-1 ring-black/5">${CATEGORIES.find((x) => x.key === c)?.label || c}</button>`).join("")}
+        <select onchange="sortShop(this.value)" class="ml-auto text-xs border border-gray-200 rounded-full px-3 py-1.5 bg-white">
+          <option value="rec">Sort: Recommended</option>
+          <option value="asc">Price: Low to High</option>
+          <option value="desc">Price: High to Low</option>
+          <option value="new">New arrivals</option>
+          <option value="best">Best sellers</option>
+        </select>
+      </div>
+      <div id="shop-products" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"></div>
+    </section>
+
+    <!-- ABOUT -->
+    <section data-panel="about" class="pt-6 hidden fade-in">
+      <div class="grid lg:grid-cols-3 gap-6 items-start">
+        <!-- left column -->
+        <div class="lg:col-span-2 space-y-6">
+          <!-- story -->
+          <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+            <h2 class="font-display text-xl mb-1">About ${s.name}</h2>
+            <p class="text-[11px] text-gray-400 mb-3">
+              Independent kids-fashion shop · ${s.area}, ${s.city} · running since ${s.established}
+            </p>
+            ${(s.about || []).map((p) => `<p class="text-sm text-gray-600 leading-relaxed mb-3">${p}</p>`).join("")}
+            <h3 class="font-semibold mt-5 mb-2">Specialities</h3>
+            <div class="flex flex-wrap gap-2">${chips(s.specialities)}</div>
+          </div>
+
+          <!-- gallery -->
+          <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-semibold">Inside the shop</h3>
+              <span class="text-[11px] text-gray-400">${(s.gallery || []).length} photos · click to enlarge</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              ${(s.gallery || [])
+                .map(
+                  (g, i) =>
+                    `<img src="${g}" alt="${s.name} photo ${i + 1}" onclick="openPhoto('${g}', '${s.name}')" class="w-full aspect-square object-cover rounded-xl ring-1 ring-black/5 cursor-pointer hover:opacity-90 hover:scale-[1.02] transition" />`,
+                )
+                .join("")}
+            </div>
+          </div>
+
+          <!-- shop details -->
+          <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+            <h3 class="font-semibold mb-4">Shop details</h3>
+            <dl class="grid sm:grid-cols-2 gap-x-8 gap-y-4">
+              ${dRow("Established", s.established)}
+              ${dRow("Run by", s.owner)}
+              ${dRow("Size range", s.sizeRange)}
+              ${dRow("Languages spoken", (s.languages || []).join(", "))}
+              ${dRow("Payments accepted", (s.payments || []).join(" · "))}
+              ${dRow("Pickup", s.pickup ? "Available during shop hours" : "Not available")}
+              ${dRow("Returns", s.returns ? "Eligible returns accepted" : "Not accepted at this shop")}
+              ${dRow("Located at", s.address)}
+            </dl>
+          </div>
+
+          <!-- delivery & returns -->
+          <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+            <h3 class="font-semibold mb-4">Delivery &amp; returns policy</h3>
+            <div class="grid sm:grid-cols-3 gap-3 text-sm">
+              <div class="bg-cream rounded-xl p-4 flex items-start gap-3">
+                <span class="svc-icon svc-icon--lg svc-delivery" role="img" aria-label="Home delivery"></span>
+                <div>
+                  <p class="font-medium text-ink">Home delivery</p>
+                  <p class="text-xs text-gray-600 mt-1">${s.delivery?.home || "—"}</p>
+                </div>
+              </div>
+              <div class="bg-cream rounded-xl p-4 flex items-start gap-3">
+                <span class="svc-icon svc-icon--lg svc-pickup" role="img" aria-label="Store pickup"></span>
+                <div>
+                  <p class="font-medium text-ink">Store pickup</p>
+                  <p class="text-xs text-gray-600 mt-1">${s.delivery?.pickup || "—"}</p>
+                </div>
+              </div>
+              <div class="bg-cream rounded-xl p-4 flex items-start gap-3">
+                <span class="svc-icon svc-icon--lg svc-delivery" role="img" aria-label="Local delivery"></span>
+                <div>
+                  <p class="font-medium text-ink">Local delivery</p>
+                  <p class="text-xs text-gray-600 mt-1">${s.delivery?.local || "—"}</p>
+                </div>
+              </div>
+            </div>
+            <p class="text-sm text-gray-600 mt-4"><span class="font-medium text-ink">Returns: </span>${s.returnPolicy}</p>
+            <p class="text-[11px] text-gray-400 mt-2">Policies are set by the shop and shown before checkout. Platform rules override where applicable.</p>
+          </div>
+
+          <!-- FAQ -->
+          <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+            <h3 class="font-semibold mb-2">Frequently asked</h3>
+            ${(s.faqs || [])
+              .map(
+                (f) =>
+                  `<details class="border-t border-gray-100 py-3 group"><summary class="cursor-pointer text-sm font-medium text-ink list-none flex items-center justify-between">${f.q}<span class="text-gray-400 group-open:rotate-180 transition">⌄</span></summary><p class="text-sm text-gray-600 mt-2 leading-relaxed">${f.a}</p></details>`,
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <!-- right column -->
+        <aside class="space-y-6">
+          <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+            <h3 class="font-semibold mb-3">Shop services</h3>
+            <ul class="space-y-2 text-sm">
+              ${s.services.map((x) => `<li class="flex items-center gap-2"><span class="text-mint-500">✓</span> ${x}</li>`).join("")}
+            </ul>
+          </div>
+
+          <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+            <h3 class="font-semibold mb-3">In-store amenities</h3>
+            <div class="flex flex-wrap gap-2">${chips(s.amenities || [])}</div>
+          </div>
+
+          <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+            <div class="flex items-center gap-3">
+              <span class="w-11 h-11 rounded-full bg-brand-50 text-brand-700 grid place-items-center font-bold">${(s.owner || "S").charAt(0)}</span>
+              <div>
+                <p class="text-sm font-semibold text-ink">${s.owner}</p>
+                <p class="text-[11px] text-gray-500">Shop owner · replies in ${s.stats?.response || "a while"}</p>
+              </div>
+            </div>
+            <button onclick="followShop()" class="mt-4 w-full text-sm font-semibold py-2.5 rounded-full bg-cream ring-1 ring-black/5 hover:bg-brand-50 transition">Message the shop</button>
+            <p class="text-[11px] text-gray-400 text-center mt-2">Simulated in prototype</p>
+          </div>
+
+          <div class="bg-ink text-white rounded-2xl p-6">
+            <h3 class="font-semibold mb-2">Visiting ${s.area}?</h3>
+            <p class="text-sm text-gray-300">${s.hours}</p>
+            <p class="text-sm text-gray-300 mt-1">${s.distance} km away (straight-line)</p>
+            <button onclick="directions()" class="mt-4 w-full bg-white text-ink font-semibold py-2.5 rounded-full hover:bg-cream transition text-sm">Get directions</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- REVIEWS -->
+    <section data-panel="reviews" class="pt-6 hidden fade-in">
+      <div class="grid md:grid-cols-2 gap-6">
+        <!-- platform reviews -->
+        <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+          <div class="flex items-center justify-between mb-1">
+            <h2 class="font-display text-xl">Platform reviews</h2>
+            <span class="text-[11px] bg-brand-50 text-brand-700 px-2 py-0.5 rounded-full font-medium">${s.platformCount} reviews</span>
+          </div>
+          <div class="flex items-center gap-3 my-3">
+            <p class="text-4xl font-bold">${s.platformRating}</p>
+            <div>${stars(s.platformRating)}<p class="text-[11px] text-gray-500">Verified shoppers</p></div>
+          </div>
+          <div class="space-y-3">
+            ${PLATFORM_REVIEWS.map((r) => `<div class="border-t border-gray-100 pt-3"><div class="flex items-center gap-2">${stars(r.rating)}<span class="text-sm font-semibold">${r.user}</span>${r.verified ? '<span class="text-[10px] bg-mint-50 text-mint-700 px-1.5 py-0.5 rounded">Verified</span>' : ""}</div><p class="text-sm text-gray-600 mt-1">${r.text}</p></div>`).join("")}
+          </div>
+        </div>
+        <!-- google reviews (separate) -->
+        <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+          <div class="flex items-center justify-between mb-1">
+            <h2 class="font-display text-xl">Google reviews</h2>
+            <span class="text-[11px] bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full">Sample data</span>
+          </div>
+          <p class="text-[11px] text-gray-400 mb-2">Via authorised Google Business integration in production — not scraped, kept separate from platform ratings.</p>
+          <div class="flex items-center gap-3 my-3">
+            <p class="text-4xl font-bold">${s.gRating}</p>
+            <div>${stars(s.gRating)}<p class="text-[11px] text-gray-500">${s.gCount} Google reviews</p></div>
+          </div>
+          <div class="space-y-3">
+            ${GOOGLE_REVIEWS.map((r) => `<div class="border-t border-gray-100 pt-3"><div class="flex items-center gap-2">${stars(r.rating)}<span class="text-sm font-semibold">${r.user}</span><span class="text-[11px] text-gray-400 ml-auto">${r.date}</span></div><p class="text-sm text-gray-600 mt-1">${r.text}</p></div>`).join("")}
+          </div>
+          <a href="#" onclick="directions();return false" class="inline-block mt-3 text-xs font-semibold text-brand-600">View on Google Maps →</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- LOCATION -->
+    <section data-panel="location" id="location" class="pt-6 hidden fade-in">
+      <div class="grid md:grid-cols-2 gap-6">
+        <div class="rounded-2xl overflow-hidden ring-1 ring-black/5 bg-white min-h-[300px]">
+          <img src="assets/images/map-store-location.png" class="w-full h-full object-cover" alt="Map">
+        </div>
+        <div class="bg-white rounded-2xl ring-1 ring-black/5 p-6">
+          <h2 class="font-display text-xl mb-3">Visit the shop</h2>
+          <ul class="space-y-3 text-sm">
+            <li class="flex gap-3"><span class="text-brand-500">📍</span><div><p class="font-medium">${s.address}</p><p class="text-xs text-gray-500">${s.distance} km from your location (straight-line)</p></div></li>
+            <li class="flex gap-3"><span class="text-brand-500">🕒</span><div><p class="font-medium">${s.hours}</p><p class="text-xs text-gray-500">${s.open ? "Open now" : "Currently closed"}</p></div></li>
+            <li class="flex gap-3"><span class="text-brand-500">📞</span><div><p class="font-medium">${s.phone}</p><p class="text-xs text-gray-500">Customer assistance</p></div></li>
+            <li class="flex gap-3"><span class="text-brand-500">🏬</span><div><p class="font-medium">${s.pickup ? "Store pickup available" : "Pickup not available"}</p><p class="text-xs text-gray-500">${s.returns ? "Eligible returns accepted here" : "Returns not accepted here"}</p></div></li>
+          </ul>
+          <button onclick="directions()" class="mt-5 w-full bg-brand-500 text-white font-semibold py-3 rounded-full hover:bg-brand-600 transition">Get directions</button>
+          <p class="text-[11px] text-gray-400 text-center mt-2">Opens in maps · simulated in prototype</p>
+        </div>
+      </div>
+    </section>`;
+
+      /* product rendering */
+      let shopState = { cat: "all", sort: "rec" };
+      function renderShopProducts() {
+        let list = items.slice();
+        if (shopState.cat !== "all")
+          list = list.filter((p) => p.category === shopState.cat);
+        if (shopState.sort === "asc") list.sort((a, b) => a.price - b.price);
+        if (shopState.sort === "desc") list.sort((a, b) => b.price - a.price);
+        if (shopState.sort === "best") list.sort((a, b) => b.rating - a.rating);
+        if (shopState.sort === "new")
+          list.sort((a, b) => (b.badge === "New") - (a.badge === "New"));
+        document.getElementById("shop-products").innerHTML = list
+          .map(window.SHOPKID.productCard)
+          .join("");
+      }
+      function filterShop(cat) {
+        shopState.cat = cat;
+        document.querySelectorAll(".shop-filter").forEach((b) => {
+          b.classList.toggle(
+            "pill-active",
+            (cat === "all" && b.textContent.trim() === "All") ||
+              b.dataset.cat === cat,
+          );
+          if (b.dataset.cat)
+            b.classList.toggle("bg-white", b.dataset.cat !== cat);
+        });
+        renderShopProducts();
+      }
+      function sortShop(v) {
+        shopState.sort = v;
+        renderShopProducts();
+      }
+
+      /* tabs */
+      function showTab(name) {
+        document.querySelectorAll(".tab-btn").forEach((b) => {
+          const on = b.dataset.tab === name;
+          b.classList.toggle("text-brand-600", on);
+          b.classList.toggle("border-b-2", on);
+          b.classList.toggle("border-brand-500", on);
+          b.classList.toggle("font-semibold", on);
+          b.classList.toggle("text-gray-500", !on);
+          b.classList.toggle("font-medium", !on);
+        });
+        document
+          .querySelectorAll("[data-panel]")
+          .forEach((p) =>
+            p.classList.toggle("hidden", p.dataset.panel !== name),
+          );
+      }
+      window.showTab = showTab;
+      document
+        .querySelectorAll(".tab-btn")
+        .forEach((btn) =>
+          btn.addEventListener("click", () => showTab(btn.dataset.tab)),
+        );
+
+      function followShop() {
+        const b = document.getElementById("follow-btn");
+        const on = b.textContent.includes("Follow shop");
+        b.textContent = on ? "✓ Following" : "Follow shop";
+        b.classList.toggle("bg-brand-500", !on);
+        b.classList.toggle("bg-mint-500", on);
+      }
+      function directions() {
+        const t = document.createElement("div");
+        t.className =
+          "fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-ink text-white text-sm px-5 py-3 rounded-full shadow-xl fade-in";
+        t.textContent = "🧭 Opening directions to " + s.area + " (simulated)";
+        document.body.appendChild(t);
+        setTimeout(() => t.remove(), 2400);
+      }
+
+      function openPhoto(src, label) {
+        const ov = document.createElement("div");
+        ov.className =
+          "fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm grid place-items-center p-4 fade-in cursor-zoom-out";
+        ov.innerHTML = `<figure class="max-w-3xl w-full"><img src="${src}" alt="${label}" class="w-full max-h-[80vh] object-contain rounded-2xl" /><figcaption class="text-white/80 text-sm text-center mt-3">${label}</figcaption></figure>`;
+        ov.addEventListener("click", () => ov.remove());
+        document.addEventListener("keydown", function esc(e) {
+          if (e.key === "Escape") {
+            ov.remove();
+            document.removeEventListener("keydown", esc);
+          }
+        });
+        document.body.appendChild(ov);
+      }
+
+      renderHeader("home");
+      renderFooter();
+      renderShopProducts();
+    </script>
+  </body>
+</html>

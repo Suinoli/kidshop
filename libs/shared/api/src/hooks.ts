@@ -1,0 +1,153 @@
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+} from "@tanstack/react-query";
+import type {
+  AssistedOrder,
+  CreateAssistedOrderInput,
+  CreateEmployeeInput,
+  Employee,
+  EmployeeStatus,
+  LoginInput,
+  Session,
+} from "@shopkid/schemas";
+import {
+  createAssistedOrder,
+  createEmployee,
+  fetchAssistedOrders,
+  fetchCrossStoreAvailability,
+  fetchCustomerSummary,
+  fetchCustomers,
+  fetchProductSummary,
+  fetchProducts,
+  fetchShops,
+  fetchStaff,
+  login,
+  updateEmployeeStatus,
+} from "./client";
+
+export const queryKeys = {
+  shops: ["shops"] as const,
+  products: (shopId: string, q = "") => ["products", shopId, q] as const,
+  customers: (shopId: string, q = "") => ["customers", shopId, q] as const,
+  customerSummary: (shopId: string) => ["customers-summary", shopId] as const,
+  productSummary: (shopId: string) => ["products-summary", shopId] as const,
+  crossStore: (query: string, shopId: string) => ["cross-store", shopId, query] as const,
+  assistedOrders: (shopId: string) => ["assisted-orders", shopId] as const,
+  staff: (shopId: string) => ["staff", shopId] as const,
+};
+
+export function useShops() {
+  return useQuery({ queryKey: queryKeys.shops, queryFn: fetchShops, staleTime: Infinity });
+}
+
+export function useProducts(shopId: string, q = "") {
+  return useQuery({
+    queryKey: queryKeys.products(shopId, q),
+    queryFn: () => fetchProducts(shopId, q),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCustomers(shopId: string, q = "") {
+  return useQuery({
+    queryKey: queryKeys.customers(shopId, q),
+    queryFn: () => fetchCustomers(shopId, q),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCustomerSummary(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.customerSummary(shopId),
+    queryFn: () => fetchCustomerSummary(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useProductSummary(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.productSummary(shopId),
+    queryFn: () => fetchProductSummary(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCrossStore(query: string, shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.crossStore(query, shopId),
+    queryFn: () => fetchCrossStoreAvailability(query, shopId),
+    enabled: Boolean(shopId),
+    staleTime: 10_000,
+  });
+}
+
+export function useAssistedOrders(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.assistedOrders(shopId),
+    queryFn: () => fetchAssistedOrders(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCreateAssistedOrder(): UseMutationResult<
+  AssistedOrder,
+  Error,
+  CreateAssistedOrderInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createAssistedOrder,
+    onSuccess: (order) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.assistedOrders(order.referringShopId) });
+      queryClient.invalidateQueries({ queryKey: ["cross-store"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.products(order.owningShopId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.products(order.referringShopId) });
+    },
+  });
+}
+
+/* ------------------------- Auth & staff hooks ------------------------- */
+
+export function useLogin(): UseMutationResult<Session, Error, LoginInput> {
+  return useMutation({ mutationFn: login });
+}
+
+export function useStaff(shopId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.staff(shopId),
+    queryFn: () => fetchStaff(shopId),
+    enabled: Boolean(shopId) && enabled,
+  });
+}
+
+export function useCreateEmployee(): UseMutationResult<
+  Employee,
+  Error,
+  { shopId: string; input: CreateEmployeeInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, input }) => createEmployee(shopId, input),
+    onSuccess: (employee) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.staff(employee.shopId) });
+    },
+  });
+}
+
+export function useUpdateEmployeeStatus(): UseMutationResult<
+  Employee,
+  Error,
+  { shopId: string; employeeId: string; status: EmployeeStatus }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, employeeId, status }) =>
+      updateEmployeeStatus(shopId, employeeId, status),
+    onSuccess: (employee) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.staff(employee.shopId) });
+    },
+  });
+}

@@ -1,0 +1,61 @@
+:root {
+  --brand: #f43f5e;
+  --mint: #2ec4b6;
+}
+html { scroll-behavior: smooth; }
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  color: #23262F;
+  background: #FFF8F0;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, .font-display { font-family: 'Baloo 2', system-ui, sans-serif; font-weight: 700; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* category chips scroll */
+.chip-scroll { scrollbar-width: thin; }
+
+/* soft blob */
+.blob {
+  position: absolute; border-radius: 9999px; filter: blur(60px); opacity: 0.35; pointer-events: none;
+}
+
+/* line clamp helpers (CDN tailwind includes line-clamp, but ensure) */
+.line-clamp-1 { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* fade in for tab panels */
+.fade-in { animation: fadeIn .28s ease both; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* POS toggle / pill */
+.pill-active { background: #f43f5e; color: #fff; }
+
+/* service icon sprite (assets/images/shops/service-icons.png — 2x2 grid)
+   TL delivery · TR pickup · BL returns · BR payment */
+.svc-icon {
+  width: 40px; height: 40px; flex: none; border-radius: 9999px;
+  background-image: url("../images/shops/service-icons.png");
+  background-size: 200% 200%;
+  background-repeat: no-repeat;
+  background-color: #FFF8F0;
+}
+.svc-icon--sm { width: 24px; height: 24px; }
+.svc-icon--lg { width: 48px; height: 48px; }
+.svc-delivery { background-position: 0% 0%; }
+.svc-pickup   { background-position: 100% 0%; }
+.svc-return   { background-position: 0% 100%; }
+.svc-payment  { background-position: 100% 100%; }
+
+/* shop cover banner */
+.shop-cover-img { object-position: center; }
+@media (min-width: 768px) { .shop-cover-img { object-position: center 45%; } }
+
+/* print: only receipt */
+@media print {
+  body * { visibility: hidden; }
+  #receipt-print, #receipt-print * { visibility: visible; }
+  #receipt-print { position: absolute; left: 0; top: 0; width: 100%; }
+}

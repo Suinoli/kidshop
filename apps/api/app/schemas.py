@@ -1,0 +1,178 @@
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+
+EmailLike = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        max_length=255,
+        strip_whitespace=True,
+        to_lower=True,
+    ),
+]
+
+
+class ShopOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    area: str
+    distance_km: float
+    commission_rate: float
+
+
+class VariantOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    size: str
+    barcode: str | None = None
+    sku: str | None = None
+    stock: int
+    raw_qty: int
+    unit_price: float
+
+
+class ProductOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    name: str
+    category: str
+    description: str
+    unit_price: float
+    price_with_tax: float
+    tax_percent: float
+    discount_percent: float
+    purchase_price: float
+    is_online: bool
+    is_not_for_sale: bool
+    status: str
+    variants: list[VariantOut] = []
+
+
+class CustomerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    name: str
+    phone: str | None = None
+    email: str | None = None
+    company: str | None = None
+    city: str | None = None
+    state: str | None = None
+    tags: str | None = None
+    notes: str | None = None
+    opening_balance: float
+    net_balance: float
+    credit_limit: float
+    discount_percent: float
+    visits: int
+    orders: int
+    total_spend: float
+    last_visit: datetime | None = None
+
+
+class CustomerSummaryOut(BaseModel):
+    total: int
+    repeat_rate: float
+    new_this_month: int
+    avg_spend: float
+
+
+class ProductSummaryOut(BaseModel):
+    products: int
+    units: int
+    inventory_value: float
+
+
+class CustomerCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    phone: str | None = None
+    email: EmailStr | None = None
+    notes: str | None = None
+    tags: str | None = None
+
+
+class EmployeeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    name: str
+    email: str
+    phone: str
+    role: str
+    permissions: list[str]
+    status: str
+
+
+class EmployeeCreate(BaseModel):
+    name: str = Field(min_length=2)
+    email: EmailLike
+    phone: str = ""
+    role: str
+    permissions: list[str] = Field(default_factory=list)
+
+
+class LoginIn(BaseModel):
+    email: EmailLike
+    password: str = Field(min_length=6)
+
+
+class TokenOut(BaseModel):
+    token: str
+    employee: EmployeeOut
+
+
+class AssistedOrderCreate(BaseModel):
+    product_id: int
+    referring_shop_id: str
+    customer_id: int | None = None
+
+
+class AssistedOrderOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    reference: str
+    product_id: int
+    product_name: str
+    owning_shop_id: str
+    referring_shop_id: str
+    fulfilment_shop_id: str
+    seller_of_record_shop_id: str
+    price: float
+    commission_rate: float
+    commission_amount: float
+    commission_paid_by_shop_id: str
+    customer_id: int | None
+    status: str
+
+
+class ImportErrorItem(BaseModel):
+    row: int
+    message: str
+
+
+class ImportReport(BaseModel):
+    kind: str
+    shop_id: str
+    filename: str = ""
+    dry_run: bool = False
+    rows_read: int = 0
+    created: int = 0
+    updated: int = 0
+    skipped: int = 0
+    errors: list[ImportErrorItem] = []
+    details: dict[str, int] = {}
+
+
+class ImportBatchOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    kind: str
+    filename: str
+    dry_run: bool
+    report: dict
+    created_at: datetime

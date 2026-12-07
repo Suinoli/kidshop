@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shops Near You — ShopKid</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="assets/js/tailwind-config.js"></script>
+    <link rel="stylesheet" href="assets/css/app.css" />
+  </head>
+  <body class="font-body">
+    <div id="site-header"></div>
+    <main class="max-w-7xl mx-auto px-4 py-6">
+      <div class="mb-5">
+        <h1 class="font-display text-3xl text-ink">Shops near you</h1>
+        <p class="text-sm text-gray-500">
+          Independent kids-fashion shops around you. Distances are demo data.
+        </p>
+      </div>
+
+      <div
+        class="flex flex-wrap items-center gap-2 mb-5 bg-white rounded-2xl ring-1 ring-black/5 p-3"
+      >
+        <select
+          id="d-distance"
+          class="text-sm border border-gray-200 rounded-full px-3 py-2 bg-white"
+        >
+          <option value="99">Any distance</option>
+          <option value="3">Within 3 km</option>
+          <option value="5">Within 5 km</option>
+          <option value="8">Within 8 km</option>
+        </select>
+        <label
+          class="text-sm flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream cursor-pointer"
+          ><input type="checkbox" id="d-pickup" class="accent-brand-500" />
+          Pickup</label
+        >
+        <label
+          class="text-sm flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream cursor-pointer"
+          ><input type="checkbox" id="d-local" class="accent-brand-500" /> Local
+          delivery</label
+        >
+        <label
+          class="text-sm flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream cursor-pointer"
+          ><input type="checkbox" id="d-returns" class="accent-brand-500" />
+          Eligible returns</label
+        >
+        <span id="d-count" class="ml-auto text-xs text-gray-500"></span>
+      </div>
+
+      <div class="grid lg:grid-cols-5 gap-6">
+        <div id="shop-list" class="lg:col-span-3 space-y-4"></div>
+        <div class="lg:col-span-2">
+          <div
+            class="sticky top-28 rounded-2xl overflow-hidden ring-1 ring-black/5 bg-white"
+          >
+            <img
+              src="assets/images/map-multiple-store-location.png"
+              class="w-full h-[420px] object-cover"
+              alt="Map"
+            />
+            <div class="p-4">
+              <p class="text-sm font-semibold mb-1">Map view</p>
+              <p class="text-xs text-gray-500">
+                Shop pins shown separately from straight-line list distance.
+                Road distance & travel time would show in production.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+    <div id="site-footer"></div>
+    <script src="assets/js/data.js"></script>
+    <script src="assets/js/layout.js"></script>
+    <script>
+      const { SHOPS, stars } = window.SHOPKID;
+      function render() {
+        const maxD = +document.getElementById("d-distance").value;
+        const needPickup = document.getElementById("d-pickup").checked;
+        const needLocal = document.getElementById("d-local").checked;
+        const needReturns = document.getElementById("d-returns").checked;
+        const list = SHOPS.filter(
+          (s) =>
+            s.distance <= maxD &&
+            (!needPickup || s.pickup) &&
+            (!needLocal || s.localDelivery) &&
+            (!needReturns || s.returns),
+        );
+        document.getElementById("d-count").textContent = list.length + " shops";
+        document.getElementById("shop-list").innerHTML = list
+          .map(
+            (s) => `
+        <a href="shop.html?id=${s.id}" class="group flex gap-3 bg-white rounded-2xl ring-1 ring-black/5 p-3 hover:shadow-xl transition">
+          <div class="relative w-28 h-24 shrink-0 rounded-xl overflow-hidden bg-cream">
+            <img src="${s.cover}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" alt="${s.name} shop photo">
+            <img src="${s.image}" class="absolute -bottom-1 -right-1 w-8 h-8 rounded-lg ring-2 ring-white object-cover bg-white" alt="">
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="font-semibold text-ink flex items-center gap-1 group-hover:text-brand-600">${s.name} ${s.verified ? '<span class="text-mint-500 text-xs">✓</span>' : ""}</h3>
+              <span class="text-xs font-semibold ${s.open ? "text-mint-600" : "text-gray-400"} shrink-0">${s.open ? "Open" : "Closed"}</span>
+            </div>
+            <p class="text-xs text-gray-500">${s.area}, ${s.city} · <span class="font-medium text-ink">${s.distance} km</span></p>
+            <div class="flex items-center gap-1 mt-1 text-xs">${stars(s.rating)}<span class="text-gray-400">${s.rating} (${s.ratingCount})</span></div>
+            <div class="flex flex-wrap gap-1.5 mt-2">
+              ${s.pickup ? '<span class="text-[10px] bg-mint-50 text-mint-700 px-2 py-0.5 rounded-full">Pickup</span>' : ""}
+              ${s.localDelivery ? '<span class="text-[10px] bg-brand-50 text-brand-700 px-2 py-0.5 rounded-full">Local delivery</span>' : ""}
+              ${s.returns ? '<span class="text-[10px] bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full">Returns</span>' : ""}
+            </div>
+            <p class="text-xs text-gray-500 mt-2 line-clamp-1">${s.specialities.join(" · ")}</p>
+          </div>
+        </a>`,
+          )
+          .join("");
+      }
+      ["d-distance", "d-pickup", "d-local", "d-returns"].forEach((id) =>
+        document.getElementById(id).addEventListener("change", render),
+      );
+      renderHeader("home");
+      renderFooter();
+      render();
+    </script>
+  </body>
+</html>
