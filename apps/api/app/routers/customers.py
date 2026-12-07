@@ -6,32 +6,49 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.deps import get_current_employee
 from app.models import Customer, Employee
-from app.schemas import CustomerCreate, CustomerOut, CustomerSummaryOut
+from app.schemas import (
+    CustomerCreate,
+    CustomerOut,
+    CustomerPage,
+    CustomerSummaryOut,
+)
 from app.services.common import normalize_phone
 
 router = APIRouter(prefix="/customers", tags=["customers"])
 
 
-@router.get("", response_model=list[CustomerOut])
+@router.get("", response_model=CustomerPage)
 def list_customers(
     shop_id: str = Query("s1"),
     q: str = Query("", max_length=120),
-    limit: int = Query(100, ge=1, le=500),
+    limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
+    conditions = [Customer.shop_id == shop_id]
+    if q:
+        digits = normalize_phone(q)
+        matches = [Customer.name.ilike(f"%{q}%")]
+        if digits:
+            matches.append(Customer.phone.ilike(f"%{digits}%"))
+        conditions.append(or_(*matches))
+
+    total = (
+        db.scalar(select(func.count()).select_from(Customer).where(*conditions)) or 0
+    )
     stmt = (
         select(Customer)
-        .where(Customer.shop_id == shop_id)
+        .where(*conditions)
         .order_by(Customer.name)
         .limit(limit)
         .offset(offset)
     )
-    if q:
-        stmt = stmt.where(
-            or_(Customer.name.ilike(f"%{q}%"), Customer.phone.ilike(f"%{q}%"))
-        )
-    return list(db.scalars(stmt))
+    return CustomerPage(
+        items=list(db.scalars(stmt)),
+        total=int(total),
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/summary", response_model=CustomerSummaryOut)

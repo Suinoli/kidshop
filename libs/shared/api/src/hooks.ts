@@ -30,8 +30,10 @@ import {
 
 export const queryKeys = {
   shops: ["shops"] as const,
-  products: (shopId: string, q = "") => ["products", shopId, q] as const,
-  customers: (shopId: string, q = "") => ["customers", shopId, q] as const,
+  products: (shopId: string, q = "", page = 1, pageSize = 30) =>
+    ["products", shopId, q, page, pageSize] as const,
+  customers: (shopId: string, q = "", page = 1, pageSize = 50) =>
+    ["customers", shopId, q, page, pageSize] as const,
   customerSummary: (shopId: string) => ["customers-summary", shopId] as const,
   productSummary: (shopId: string) => ["products-summary", shopId] as const,
   crossStore: (query: string, shopId: string) => ["cross-store", shopId, query] as const,
@@ -43,18 +45,28 @@ export function useShops() {
   return useQuery({ queryKey: queryKeys.shops, queryFn: fetchShops, staleTime: Infinity });
 }
 
-export function useProducts(shopId: string, q = "") {
+export function useProducts(
+  shopId: string,
+  q = "",
+  page = 1,
+  pageSize = 30,
+) {
   return useQuery({
-    queryKey: queryKeys.products(shopId, q),
-    queryFn: () => fetchProducts(shopId, q),
+    queryKey: queryKeys.products(shopId, q, page, pageSize),
+    queryFn: () => fetchProducts(shopId, q, page, pageSize),
     enabled: Boolean(shopId),
   });
 }
 
-export function useCustomers(shopId: string, q = "") {
+export function useCustomers(
+  shopId: string,
+  q = "",
+  page = 1,
+  pageSize = 50,
+) {
   return useQuery({
-    queryKey: queryKeys.customers(shopId, q),
-    queryFn: () => fetchCustomers(shopId, q),
+    queryKey: queryKeys.customers(shopId, q, page, pageSize),
+    queryFn: () => fetchCustomers(shopId, q, page, pageSize),
     enabled: Boolean(shopId),
   });
 }
@@ -103,8 +115,9 @@ export function useCreateAssistedOrder(): UseMutationResult<
     onSuccess: (order) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.assistedOrders(order.referringShopId) });
       queryClient.invalidateQueries({ queryKey: ["cross-store"] });
-      queryClient.invalidateQueries({ queryKey: queryKeys.products(order.owningShopId) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.products(order.referringShopId) });
+      queryClient.invalidateQueries({ queryKey: ["products", order.owningShopId] });
+      queryClient.invalidateQueries({ queryKey: ["products", order.referringShopId] });
+      queryClient.invalidateQueries({ queryKey: ["products-summary"] });
     },
   });
 }

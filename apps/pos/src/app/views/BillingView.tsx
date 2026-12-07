@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import { useCustomers, useProducts } from "@shopkid/api";
 import type { Product } from "@shopkid/schemas";
 import { cartTotals, formatINR, useCartStore } from "@shopkid/state";
@@ -6,28 +6,35 @@ import { cartTotals, formatINR, useCartStore } from "@shopkid/state";
 function ProductCard({ product }: { product: Product }) {
   const [size, setSize] = useState(product.sizes[0]);
   const addItem = useCartStore((s) => s.addItem);
-  const out = product.stock <= 0;
+  const stockFor = (value: string) =>
+    product.variants.find((v) => v.size === value)?.stock ?? product.stock;
+  const available = stockFor(size);
+  const totalOut = product.stock <= 0;
 
   return (
-    <article className={`product-card ${out ? "out" : ""}`}>
+    <article className={`product-card ${totalOut ? "out" : ""}`}>
       <div className="product-emoji">{product.emoji}</div>
       <div className="product-body">
         <p className="product-name">{product.name}</p>
         <p className="product-meta">
           {formatINR(product.price)} ·{" "}
-          <span className={out ? "stock-out" : "stock-ok"}>
-            {out ? "Out of stock" : `${product.stock} in stock`}
+          <span className={available <= 0 ? "stock-out" : "stock-ok"}>
+            {available <= 0 ? `Out of stock (${size})` : `${available} in ${size}`}
           </span>
         </p>
         <div className="product-actions">
-          <select value={size} onChange={(e) => setSize(e.target.value)} disabled={out}>
+          <select value={size} onChange={(e) => setSize(e.target.value)} disabled={totalOut}>
             {product.sizes.map((s) => (
               <option key={s} value={s}>
-                {s}
+                {s} ({stockFor(s)})
               </option>
             ))}
           </select>
-          <button className="btn tiny" disabled={out} onClick={() => addItem(product, size)}>
+          <button
+            className="btn tiny"
+            disabled={available <= 0}
+            onClick={() => addItem(product, size)}
+          >
             Add
           </button>
         </div>
@@ -37,12 +44,31 @@ function ProductCard({ product }: { product: Product }) {
 }
 
 export function BillingView({ shopId }: { shopId: string }) {
+  const PAGE_SIZE = 24;
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const { data: products, isLoading } = useProducts(shopId, deferredSearch);
-  const { data: customers } = useCustomers(shopId);
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [deferredSearch]);
+
+  const { data: productPage, isLoading } = useProducts(
+    shopId,
+    deferredSearch,
+    page,
+    PAGE_SIZE,
+  );
+  const products = productPage?.items ?? [];
+  const totalProducts = productPage?.total ?? 0;
+
+  const [customerQuery, setCustomerQuery] = useState("");
+  const deferredCustomerQuery = useDeferredValue(customerQuery);
+  const { data: customerPage } = useCustomers(shopId, deferredCustomerQuery, 1, 8);
+  const customers = customerPage?.items ?? [];
+
   const lines = useCartStore((s) => s.lines);
   const customerId = useCartStore((s) => s.customerId);
+  const customerName = useCartStore((s) => s.customerName);
   const discount = useCartStore((s) => s.discount);
   const setCustomer = useCartStore((s) => s.setCustomer);
   const setDiscount = useCartStore((s) => s.setDiscount);
@@ -74,9 +100,30 @@ export function BillingView({ shopId }: { shopId: string }) {
         <div className="catalog-scroll">
           {isLoading && <p className="muted pad">Loading catalogue…</p>}
           <div className="catalog-grid">
-            {(products ?? []).map((p) => (
+            {products.map((p) => (
               <ProductCard key={p.id} product={p} />
             ))}
+          </div>
+          {!isLoading && !products.length && (
+            <p className="muted pad">No products match “{search}”.</p>
+          )}
+        </div>
+        <div className="pager">
+          <span className="muted tiny">
+            {totalProducts ? `${productPage!.offset + 1}–${Math.min(productPage!.offset + PAGE_SIZE, totalProducts)} of ${totalProducts}` : "0"} products
+          </span>
+          <div className="pager-buttons">
+            <button className="btn tiny" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              Prev
+            </button>
+            <span className="muted tiny">Page {page}</span>
+            <button
+              className="btn tiny"
+              disabled={page * PAGE_SIZE >= totalProducts}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </button>
           </div>
         </div>
       </section>
@@ -90,20 +137,44 @@ export function BillingView({ shopId }: { shopId: string }) {
         </div>
 
         <div className="cart-customer">
-          <label>
-            Customer
-            <select
-              value={customerId ?? ""}
-              onChange={(e) => setCustomer(e.target.value || null)}
-            >
-              <option value="">Walk-in</option>
-              {(customers ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} · {c.mobile}
-                </option>
-              ))}
-            </select>
-          </label>
+          <p className="field-label">Customer</p>
+          {customerId ? (
+            <div className="attached-customer">
+              <span className="strong">👤 {customerName ?? `#${customerId}`}</span>
+              <button className="link" onClick={() => setCustomer(null, null)}>
+                Change
+              </button>
+            </div>
+          ) : (
+            <>
+              <input
+                className="customer-search"
+                placeholder="Search name or phone…"
+                value={customerQuery}
+                onChange={(e) => setCustomerQuery(e.target.value)}
+              />
+              {deferredCustomerQuery.trim().length >= 2 && (
+                <div className="customer-results">
+                  {customers.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setCustomer(c.id, c.name);
+                        setCustomerQuery("");
+                      }}
+                    >
+                      <span className="strong">{c.name}</span>
+                      <span className="muted tiny">{c.mobile}</span>
+                    </button>
+                  ))}
+                  {!customers.length && (
+                    <p className="muted tiny pad">No customer found.</p>
+                  )}
+                </div>
+              )}
+            </>
+          )}
         </div>
 
         <div className="cart-lines">
@@ -162,8 +233,7 @@ export function BillingView({ shopId }: { shopId: string }) {
           <p className="muted small">Amount payable</p>
           <p className="amount">{formatINR(totals.total)}</p>
           <p className="muted small">
-            {totals.count} item(s) ·{" "}
-            {customerId ? customers?.find((c) => c.id === customerId)?.name : "Walk-in"}
+            {totals.count} item(s) · {customerName ?? "Walk-in"}
           </p>
         </div>
         <div className="pay-methods">

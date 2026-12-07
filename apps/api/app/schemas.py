@@ -81,6 +81,20 @@ class CustomerSummaryOut(BaseModel):
     avg_spend: float
 
 
+class CustomerPage(BaseModel):
+    items: list[CustomerOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class ProductPage(BaseModel):
+    items: list[ProductOut]
+    total: int
+    limit: int
+    offset: int
+
+
 class ProductSummaryOut(BaseModel):
     products: int
     units: int
