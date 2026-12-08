@@ -4,35 +4,43 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_db
 from app.models import Product, ProductVariant
-from app.schemas import ProductOut, ProductSummaryOut
+from app.schemas import ProductOut, ProductPage, ProductSummaryOut
 
 router = APIRouter(prefix="/products", tags=["products"])
 
 
-@router.get("", response_model=list[ProductOut])
+@router.get("", response_model=ProductPage)
 def list_products(
     shop_id: str = Query("s1"),
     q: str = Query("", max_length=120),
     online_only: bool = False,
-    limit: int = Query(100, ge=1, le=500),
+    limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
+    conditions = [Product.shop_id == shop_id]
+    if q:
+        conditions.append(
+            or_(Product.name.ilike(f"%{q}%"), Product.category.ilike(f"%{q}%"))
+        )
+    if online_only:
+        conditions.append(Product.is_online.is_(True))
+
+    total = db.scalar(select(func.count()).select_from(Product).where(*conditions)) or 0
     stmt = (
         select(Product)
-        .where(Product.shop_id == shop_id)
+        .where(*conditions)
         .options(selectinload(Product.variants))
         .order_by(Product.name)
         .limit(limit)
         .offset(offset)
     )
-    if q:
-        stmt = stmt.where(
-            or_(Product.name.ilike(f"%{q}%"), Product.category.ilike(f"%{q}%"))
-        )
-    if online_only:
-        stmt = stmt.where(Product.is_online.is_(True))
-    return list(db.scalars(stmt))
+    return ProductPage(
+        items=list(db.scalars(stmt)),
+        total=int(total),
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/summary", response_model=ProductSummaryOut)

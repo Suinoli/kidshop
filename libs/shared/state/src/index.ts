@@ -40,12 +40,13 @@ interface CartState {
   shopId: string | null;
   lines: CartLine[];
   customerId: string | null;
+  customerName: string | null;
   discount: number;
   setShop: (shopId: string) => void;
   addItem: (product: Product, size?: string) => void;
   setQty: (productId: string, size: string, qty: number) => void;
   removeLine: (productId: string, size: string) => void;
-  setCustomer: (customerId: string | null) => void;
+  setCustomer: (customerId: string | null, customerName?: string | null) => void;
   setDiscount: (discount: number) => void;
   clear: () => void;
 }
@@ -54,28 +55,43 @@ export const useCartStore = create<CartState>((set) => ({
   shopId: null,
   lines: [],
   customerId: null,
+  customerName: null,
   discount: 0,
 
   setShop: (shopId) =>
     set((state) =>
-      state.shopId === shopId ? state : { shopId, lines: [], customerId: null, discount: 0 },
+      state.shopId === shopId
+        ? state
+        : {
+            shopId,
+            lines: [],
+            customerId: null,
+            customerName: null,
+            discount: 0,
+          },
     ),
 
   addItem: (product, size) =>
     set((state) => {
       const chosenSize = size ?? product.sizes[0];
+      const variantStock =
+        product.variants.find((v) => v.size === chosenSize)?.stock ?? product.stock;
+      if (variantStock <= 0) return state;
+
+      const totalForVariant = state.lines
+        .filter((l) => l.productId === product.id && l.size === chosenSize)
+        .reduce((n, l) => n + l.qty, 0);
+      if (totalForVariant >= variantStock) return state;
+
       const existing = state.lines.find(
         (l) => l.productId === product.id && l.size === chosenSize,
       );
-      const totalForProduct = state.lines
-        .filter((l) => l.productId === product.id)
-        .reduce((n, l) => n + l.qty, 0);
-      if (totalForProduct >= product.stock) return state;
-
       if (existing) {
         return {
           lines: state.lines.map((l) =>
-            l.productId === product.id && l.size === chosenSize ? { ...l, qty: l.qty + 1 } : l,
+            l.productId === product.id && l.size === chosenSize
+              ? { ...l, qty: l.qty + 1 }
+              : l,
           ),
         };
       }
@@ -88,7 +104,7 @@ export const useCartStore = create<CartState>((set) => ({
             price: product.price,
             size: chosenSize,
             qty: 1,
-            stock: product.stock,
+            stock: variantStock,
             shopId: product.shopId,
           },
         ],
@@ -111,9 +127,10 @@ export const useCartStore = create<CartState>((set) => ({
       lines: state.lines.filter((l) => !(l.productId === productId && l.size === size)),
     })),
 
-  setCustomer: (customerId) => set({ customerId }),
+  setCustomer: (customerId, customerName = null) =>
+    set({ customerId, customerName }),
   setDiscount: (discount) => set({ discount: Math.max(0, discount) }),
-  clear: () => set({ lines: [], customerId: null, discount: 0 }),
+  clear: () => set({ lines: [], customerId: null, customerName: null, discount: 0 }),
 }));
 
 export function cartTotals(lines: CartLine[], discount: number) {

@@ -142,17 +142,23 @@ The legacy export is **variant-level** (one row per product + size). Rows are gr
 
 Re-running an import is **idempotent** (updates, never duplicates).
 
+### Pagination & search
+
+`/products` and `/customers` return `{ items, total, limit, offset }`. Use `limit`/`offset` for pages (max 500). Customer `q` matches the name or a phone number in **any format** — the query is reduced to the last 10 digits (e.g. `+91 97114 52879` matches `9711452879`).
+
+Product sizes are **variants**, not separate products: each product row carries a `variants[]` array with its own `size`, `stock` and `barcode`.
+
 ## API endpoints
 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/health` | |
 | GET | `/api/v1/shops` | |
-| GET | `/api/v1/products?shop_id=&q=&online_only=&limit=&offset=` | includes variants |
+| GET | `/api/v1/products?shop_id=&q=&online_only=&limit=&offset=` | paginated `{items,total,limit,offset}`; each product has `variants[]` |
 | GET | `/api/v1/products/summary?shop_id=` | product count, units, inventory value |
 | GET | `/api/v1/products/cross-store?q=&exclude_shop_id=` | availability at OTHER shops |
 | GET | `/api/v1/products/{id}` | |
-| GET | `/api/v1/customers?shop_id=&q=&limit=&offset=` | per-shop CRM |
+| GET | `/api/v1/customers?shop_id=&q=&limit=&offset=` | paginated; `q` matches name or normalised phone |
 | GET | `/api/v1/customers/summary?shop_id=` | total, repeat %, new this month, avg spend |
 | GET | `/api/v1/customers/{id}` | |
 | POST | `/api/v1/customers?shop_id=` | auth + same shop |

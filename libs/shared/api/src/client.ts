@@ -92,6 +92,20 @@ interface ApiProductSummary {
   inventory_value: number;
 }
 
+interface ApiPage<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 interface ApiEmployee {
   id: number;
   shop_id: string;
@@ -154,6 +168,11 @@ function mapProduct(product: ApiProduct): Product {
     price: product.unit_price,
     stock,
     sizes: sizes.length ? sizes : ["One Size"],
+    variants: variants.map((v) => ({
+      size: v.size,
+      stock: Math.max(v.stock, 0),
+      barcode: v.barcode,
+    })),
     emoji: EMOJI_BY_CATEGORY[category] ?? "👕",
   });
 }
@@ -215,18 +234,40 @@ export async function fetchShops(): Promise<Shop[]> {
   return shops.map(mapShop);
 }
 
-export async function fetchProducts(shopId: string, q = ""): Promise<Product[]> {
-  const params = new URLSearchParams({ shop_id: shopId, limit: "100" });
+export async function fetchProducts(
+  shopId: string,
+  q = "",
+  page = 1,
+  pageSize = 30,
+): Promise<Page<Product>> {
+  const params = new URLSearchParams({
+    shop_id: shopId,
+    limit: String(pageSize),
+    offset: String((page - 1) * pageSize),
+  });
   if (q.trim()) params.set("q", q.trim());
-  const products = await apiRequest<ApiProduct[]>(`/products?${params.toString()}`);
-  return products.map(mapProduct);
+  const response = await apiRequest<ApiPage<ApiProduct>>(
+    `/products?${params.toString()}`,
+  );
+  return { ...response, items: response.items.map(mapProduct) };
 }
 
-export async function fetchCustomers(shopId: string, q = ""): Promise<Customer[]> {
-  const params = new URLSearchParams({ shop_id: shopId, limit: "500" });
+export async function fetchCustomers(
+  shopId: string,
+  q = "",
+  page = 1,
+  pageSize = 50,
+): Promise<Page<Customer>> {
+  const params = new URLSearchParams({
+    shop_id: shopId,
+    limit: String(pageSize),
+    offset: String((page - 1) * pageSize),
+  });
   if (q.trim()) params.set("q", q.trim());
-  const customers = await apiRequest<ApiCustomer[]>(`/customers?${params.toString()}`);
-  return customers.map(mapCustomer);
+  const response = await apiRequest<ApiPage<ApiCustomer>>(
+    `/customers?${params.toString()}`,
+  );
+  return { ...response, items: response.items.map(mapCustomer) };
 }
 
 export async function fetchCustomerSummary(shopId: string) {

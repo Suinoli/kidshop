@@ -20,6 +20,13 @@ export const ShopSchema = z.object({
 });
 export type Shop = z.infer<typeof ShopSchema>;
 
+export const ProductVariantSchema = z.object({
+  size: z.string(),
+  stock: z.number().int().nonnegative(),
+  barcode: z.string().nullable().optional(),
+});
+export type ProductVariant = z.infer<typeof ProductVariantSchema>;
+
 export const ProductSchema = z.object({
   id: z.string(),
   shopId: z.string(),
@@ -28,6 +35,7 @@ export const ProductSchema = z.object({
   price: z.number().nonnegative(),
   stock: z.number().int().nonnegative(),
   sizes: z.array(z.string()).min(1),
+  variants: z.array(ProductVariantSchema).default([]),
   emoji: z.string().default("👕"),
 });
 export type Product = z.infer<typeof ProductSchema>;

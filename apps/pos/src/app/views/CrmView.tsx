@@ -18,18 +18,30 @@ function fmtDate(iso: string) {
 }
 
 export function CrmView({ shopId }: { shopId: string }) {
+  const PAGE_SIZE = 25;
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const { data: customers, isLoading } = useCustomers(shopId, deferredSearch);
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [deferredSearch]);
+
+  const { data: customerPage, isLoading } = useCustomers(
+    shopId,
+    deferredSearch,
+    page,
+    PAGE_SIZE,
+  );
   const { data: summary } = useCustomerSummary(shopId);
   const [sorting, setSorting] = useState<SortingState>([{ id: "lastVisit", desc: true }]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  useEffect(() => {
-    setSelectedId(customers?.[0]?.id ?? null);
-  }, [customers]);
+  const rows = customerPage?.items ?? [];
+  const listTotal = customerPage?.total ?? 0;
 
-  const rows = customers ?? [];
+  useEffect(() => {
+    setSelectedId(rows[0]?.id ?? null);
+  }, [customerPage]);
   const total = summary?.total ?? 0;
   const repeatRate = summary?.repeatRate ?? 0;
   const newThisMonth = summary?.newThisMonth ?? 0;
@@ -152,6 +164,27 @@ export function CrmView({ shopId }: { shopId: string }) {
               </table>
             </div>
           )}
+          <div className="pager">
+            <span className="muted tiny">
+              {listTotal
+                ? `${(customerPage?.offset ?? 0) + 1}–${Math.min((customerPage?.offset ?? 0) + PAGE_SIZE, listTotal)} of ${listTotal}`
+                : "0"}{" "}
+              customers
+            </span>
+            <div className="pager-buttons">
+              <button className="btn tiny" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                Prev
+              </button>
+              <span className="muted tiny">Page {page}</span>
+              <button
+                className="btn tiny"
+                disabled={page * PAGE_SIZE >= listTotal}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
