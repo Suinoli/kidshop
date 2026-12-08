@@ -8,24 +8,30 @@ import type {
   AssistedOrder,
   CreateAssistedOrderInput,
   CreateEmployeeInput,
+  Customer,
   Employee,
   EmployeeStatus,
   LoginInput,
+  PosSale,
   Session,
 } from "@shopkid/schemas";
 import {
   createAssistedOrder,
+  createCustomer,
   createEmployee,
+  createPosSale,
   fetchAssistedOrders,
   fetchCrossStoreAvailability,
   fetchCustomerSummary,
   fetchCustomers,
+  fetchPosSales,
   fetchProductSummary,
   fetchProducts,
   fetchShops,
   fetchStaff,
   login,
   updateEmployeeStatus,
+  type CreatePosSaleInput,
 } from "./client";
 
 export const queryKeys = {
@@ -39,6 +45,8 @@ export const queryKeys = {
   crossStore: (query: string, shopId: string) => ["cross-store", shopId, query] as const,
   assistedOrders: (shopId: string) => ["assisted-orders", shopId] as const,
   staff: (shopId: string) => ["staff", shopId] as const,
+  posSales: (shopId: string, from = "", to = "", page = 1, pageSize = 25) =>
+    ["pos-sales", shopId, from, to, page, pageSize] as const,
 };
 
 export function useShops() {
@@ -161,6 +169,51 @@ export function useUpdateEmployeeStatus(): UseMutationResult<
       updateEmployeeStatus(shopId, employeeId, status),
     onSuccess: (employee) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.staff(employee.shopId) });
+    },
+  });
+}
+
+/* ----------------------------- POS sales ----------------------------- */
+
+export function usePosSales(
+  shopId: string,
+  from: string,
+  to: string,
+  page = 1,
+  pageSize = 25,
+) {
+  return useQuery({
+    queryKey: queryKeys.posSales(shopId, from, to, page, pageSize),
+    queryFn: () => fetchPosSales(shopId, from, to, page, pageSize),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCreatePosSale(): UseMutationResult<PosSale, Error, CreatePosSaleInput> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createPosSale,
+    onSuccess: (sale) => {
+      queryClient.invalidateQueries({ queryKey: ["pos-sales", sale.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["products", sale.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["products-summary", sale.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["customers", sale.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["customers-summary", sale.shopId] });
+    },
+  });
+}
+
+export function useCreateCustomer(): UseMutationResult<
+  Customer,
+  Error,
+  { shopId: string; name: string; phone?: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, ...input }) => createCustomer(shopId, input),
+    onSuccess: (customer) => {
+      queryClient.invalidateQueries({ queryKey: ["customers", customer.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["customers-summary", customer.shopId] });
     },
   });
 }

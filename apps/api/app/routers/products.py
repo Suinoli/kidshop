@@ -88,6 +88,27 @@ def cross_store_products(
     return list(db.scalars(stmt))
 
 
+@router.get("/barcode/{barcode}", response_model=ProductOut)
+def get_product_by_barcode(
+    barcode: str,
+    shop_id: str = Query("s1"),
+    db: Session = Depends(get_db),
+):
+    product = db.scalar(
+        select(Product)
+        .join(ProductVariant, ProductVariant.product_id == Product.id)
+        .where(
+            Product.shop_id == shop_id,
+            ProductVariant.barcode == barcode,
+        )
+        .options(selectinload(Product.variants))
+        .limit(1)
+    )
+    if product is None:
+        raise HTTPException(status_code=404, detail="Barcode not found in this shop")
+    return product
+
+
 @router.get("/{product_id}", response_model=ProductOut)
 def get_product(product_id: int, db: Session = Depends(get_db)):
     product = db.get(Product, product_id, options=[selectinload(Product.variants)])

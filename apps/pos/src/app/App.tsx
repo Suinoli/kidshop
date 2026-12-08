@@ -6,14 +6,16 @@ import { CrmView } from "./views/CrmView";
 import { CrossStoreView } from "./views/CrossStoreView";
 import { AssistedOrdersView } from "./views/AssistedOrdersView";
 import { LoginView } from "./views/LoginView";
+import { SalesView } from "./views/SalesView";
 
-type Tab = "billing" | "crm" | "cross-store" | "orders";
+type Tab = "billing" | "crm" | "cross-store" | "sales" | "assisted";
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "billing", label: "Billing", icon: "🧾" },
   { key: "crm", label: "CRM", icon: "👥" },
   { key: "cross-store", label: "Cross-store", icon: "🔄" },
-  { key: "orders", label: "Assisted orders", icon: "📦" },
+  { key: "sales", label: "Orders", icon: "📋" },
+  { key: "assisted", label: "Assisted", icon: "📦" },
 ];
 
 export default function App() {
@@ -83,7 +85,8 @@ export default function App() {
         {tab === "billing" && <BillingView shopId={shopId} />}
         {tab === "crm" && <CrmView shopId={shopId} />}
         {tab === "cross-store" && <CrossStoreView shopId={shopId} />}
-        {tab === "orders" && <AssistedOrdersView shopId={shopId} />}
+        {tab === "sales" && <SalesView shopId={shopId} />}
+        {tab === "assisted" && <AssistedOrdersView shopId={shopId} />}
       </main>
     </div>
   );

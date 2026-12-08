@@ -158,10 +158,13 @@ Product sizes are **variants**, not separate products: each product row carries 
 | GET | `/api/v1/products/summary?shop_id=` | product count, units, inventory value |
 | GET | `/api/v1/products/cross-store?q=&exclude_shop_id=` | availability at OTHER shops |
 | GET | `/api/v1/products/{id}` | |
+| GET | `/api/v1/products/barcode/{barcode}?shop_id=` | barcode → product + variants |
 | GET | `/api/v1/customers?shop_id=&q=&limit=&offset=` | paginated; `q` matches name or normalised phone |
 | GET | `/api/v1/customers/summary?shop_id=` | total, repeat %, new this month, avg spend |
 | GET | `/api/v1/customers/{id}` | |
 | POST | `/api/v1/customers?shop_id=` | auth + same shop |
+| POST | `/api/v1/pos-sales` | auth; creates sale, decrements variant stock, updates customer stats |
+| GET | `/api/v1/pos-sales?shop_id=&from=&to=&limit=&offset=` | auth; date range `YYYY-MM-DD`, paginated |
 | POST | `/api/v1/auth/login` | returns JWT + employee |
 | GET | `/api/v1/staff?shop_id=` | auth, same shop |
 | POST | `/api/v1/staff` | requires `staff.manage` |

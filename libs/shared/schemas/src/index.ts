@@ -186,3 +186,29 @@ export const SessionSchema = z.object({
 });
 export type Session = z.infer<typeof SessionSchema>;
 
+export const PosSaleLineSchema = z.object({
+  id: z.string(),
+  productName: z.string(),
+  size: z.string(),
+  qty: z.number().int().nonnegative(),
+  unitPrice: z.number().nonnegative(),
+  lineTotal: z.number().nonnegative(),
+});
+export type PosSaleLine = z.infer<typeof PosSaleLineSchema>;
+
+export const PosSaleSchema = z.object({
+  id: z.string(),
+  reference: z.string(),
+  shopId: z.string(),
+  customerName: z.string().nullable().optional(),
+  itemsCount: z.number().int().nonnegative(),
+  subtotal: z.number(),
+  discount: z.number(),
+  tax: z.number(),
+  total: z.number(),
+  paymentMethod: z.string(),
+  createdAt: z.string(),
+  lines: z.array(PosSaleLineSchema).default([]),
+});
+export type PosSale = z.infer<typeof PosSaleSchema>;
+

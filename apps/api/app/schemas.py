@@ -163,6 +163,56 @@ class AssistedOrderOut(BaseModel):
     status: str
 
 
+class PosSaleLineIn(BaseModel):
+    product_id: int
+    size: str
+    qty: int = Field(ge=1)
+
+
+class PosSaleCreate(BaseModel):
+    customer_id: int | None = None
+    payment_method: str = "Cash"
+    discount: float = 0
+    tax_percent: float = 5
+    items: list[PosSaleLineIn] = Field(min_length=1)
+
+
+class PosSaleLineOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    product_id: int
+    variant_id: int | None
+    product_name: str
+    size: str
+    qty: int
+    unit_price: float
+    line_total: float
+
+
+class PosSaleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    reference: str
+    shop_id: str
+    customer_id: int | None
+    customer_name: str | None = None
+    subtotal: float
+    discount: float
+    tax: float
+    total: float
+    payment_method: str
+    created_at: datetime
+    items_count: int
+    lines: list[PosSaleLineOut] = []
+
+
+class PosSalePage(BaseModel):
+    items: list[PosSaleOut]
+    total: int
+    limit: int
+    offset: int
+
+
 class ImportErrorItem(BaseModel):
     row: int
     message: str
