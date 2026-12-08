@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.db import get_db
@@ -24,61 +24,92 @@ def create_pos_sale(
     subtotal = Decimal("0")
     prepared = []
 
-    for item in payload.items:
-        product = db.get(Product, item.product_id)
-        if product is None or product.shop_id != employee.shop_id:
-            raise HTTPException(
-                status_code=400, detail="Product is not sold by this shop"
+    try:
+        for item in payload.items:
+            product = db.get(Product, item.product_id)
+            if product is None or product.shop_id != employee.shop_id:
+                raise HTTPException(
+                    status_code=400, detail="Product is not sold by this shop"
+                )
+            if product.is_not_for_sale:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{product.name} is marked not for sale",
+                )
+
+            variant = db.scalar(
+                select(ProductVariant).where(
+                    ProductVariant.product_id == product.id,
+                    ProductVariant.size == item.size,
+                )
+            )
+            if variant is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Size {item.size} not found for {product.name}",
+                )
+
+            # Atomic decrement prevents two concurrent sales from overselling.
+            result = db.execute(
+                update(ProductVariant)
+                .where(
+                    ProductVariant.id == variant.id,
+                    ProductVariant.stock >= item.qty,
+                )
+                .values(stock=ProductVariant.stock - item.qty)
+            )
+            if result.rowcount != 1:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(f"Insufficient stock for {product.name} ({item.size})"),
+                )
+
+            unit_price = Decimal(product.unit_price)
+            line_total = (unit_price * item.qty).quantize(MONEY)
+            subtotal += line_total
+            prepared.append(
+                {
+                    "product_id": product.id,
+                    "variant_id": variant.id,
+                    "product_name": product.name,
+                    "size": variant.size,
+                    "qty": item.qty,
+                    "unit_price": unit_price,
+                    "line_total": line_total,
+                }
             )
 
-        variant = db.scalar(
-            select(ProductVariant).where(
-                ProductVariant.product_id == product.id,
-                ProductVariant.size == item.size,
-            )
-        )
-        if variant is None:
-            raise HTTPException(
-                status_code=400, detail=f"Size {item.size} not found for {product.name}"
-            )
-        if variant.stock < item.qty:
-            raise HTTPException(
-                status_code=409,
-                detail=f"Insufficient stock for {product.name} ({item.size}) — {variant.stock} left",
-            )
+        subtotal = subtotal.quantize(MONEY)
+        discount = min(
+            max(Decimal(str(payload.discount)), Decimal("0")), subtotal
+        ).quantize(MONEY)
+        tax = (
+            (subtotal - discount)
+            * Decimal(str(max(payload.tax_percent, 0)))
+            / Decimal("100")
+        ).quantize(MONEY)
+        total = (subtotal - discount + tax).quantize(MONEY)
 
-        variant.stock -= item.qty
-        unit_price = Decimal(product.unit_price)
-        line_total = (unit_price * item.qty).quantize(MONEY)
-        subtotal += line_total
-        prepared.append(
-            {
-                "product_id": product.id,
-                "variant_id": variant.id,
-                "product_name": product.name,
-                "size": variant.size,
-                "qty": item.qty,
-                "unit_price": unit_price,
-                "line_total": line_total,
-            }
-        )
-
-    subtotal = subtotal.quantize(MONEY)
-    discount = min(Decimal(str(payload.discount)).quantize(MONEY), subtotal)
-    tax = (
-        (subtotal - discount) * Decimal(str(payload.tax_percent)) / Decimal("100")
-    ).quantize(MONEY)
-    total = (subtotal - discount + tax).quantize(MONEY)
-
-    customer = None
-    if payload.customer_id is not None:
-        customer = db.get(Customer, payload.customer_id)
-        if customer is None or customer.shop_id != employee.shop_id:
-            raise HTTPException(status_code=400, detail="Customer is not in this shop")
-        customer.orders += 1
-        customer.visits += 1
-        customer.total_spend = (Decimal(customer.total_spend) + total).quantize(MONEY)
-        customer.last_visit = datetime.now(timezone.utc)
+        if payload.customer_id is not None:
+            customer = db.get(Customer, payload.customer_id)
+            if customer is None or customer.shop_id != employee.shop_id:
+                raise HTTPException(
+                    status_code=400, detail="Customer is not in this shop"
+                )
+            # Atomic increments avoid lost updates between concurrent sales.
+            db.execute(
+                update(Customer)
+                .where(Customer.id == customer.id)
+                .values(
+                    orders=Customer.orders + 1,
+                    visits=Customer.visits + 1,
+                    total_spend=Customer.total_spend + total,
+                    last_visit=datetime.now(timezone.utc),
+                )
+            )
+    except HTTPException:
+        db.rollback()
+        raise
 
     sale = PosSale(
         reference="PENDING",
@@ -115,6 +146,9 @@ def list_pos_sales(
 ):
     if employee.shop_id != shop_id:
         raise HTTPException(status_code=403, detail="Cross-shop access denied")
+    allowed = {"pos.billing", "orders.manage", "reports.view"}
+    if not allowed.intersection(employee.permissions or []):
+        raise HTTPException(status_code=403, detail="Missing permission to view orders")
 
     conditions = [PosSale.shop_id == shop_id]
     if date_from is not None:

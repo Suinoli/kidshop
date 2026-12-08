@@ -137,17 +137,22 @@ export function BillingView({ shopId }: { shopId: string }) {
   const completeSale = () => {
     if (!lines.length) return;
     setMessage(null);
+    const snapshot = {
+      customerId,
+      discount,
+      items: lines.map((line) => ({
+        productId: line.productId,
+        size: line.size,
+        qty: line.qty,
+      })),
+    };
     createSale.mutate(
       {
         customerId: customerId ?? undefined,
         paymentMethod: payMethod,
         discount,
         taxPercent: 5,
-        items: lines.map((line) => ({
-          productId: line.productId,
-          size: line.size,
-          qty: line.qty,
-        })),
+        items: snapshot.items,
       },
       {
         onSuccess: (sale) => {
@@ -155,7 +160,21 @@ export function BillingView({ shopId }: { shopId: string }) {
             kind: "success",
             text: `Sale ${sale.reference} saved · ${formatINR(sale.total)}`,
           });
-          clear();
+          // Only clear if the cashier has not started/edited another cart.
+          const state = useCartStore.getState();
+          const unchanged =
+            state.customerId === snapshot.customerId &&
+            state.discount === snapshot.discount &&
+            state.lines.length === snapshot.items.length &&
+            state.lines.every((line, index) => {
+              const original = snapshot.items[index];
+              return (
+                line.productId === original.productId &&
+                line.size === original.size &&
+                line.qty === original.qty
+              );
+            });
+          if (unchanged) clear();
         },
         onError: (error) => setMessage({ kind: "error", text: error.message }),
       },

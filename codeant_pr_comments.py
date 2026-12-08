@@ -5,6 +5,8 @@ Commands:
   collect PR_URL   Fetch unresolved inline CodeAnt review threads and write
                    them to .codeant-pr-comments.json for an AI agent to read.
   resolve PR_URL   Resolve the threads listed in .codeant-resolutions.json.
+                   Each entry must reference PR_URL (pr_url or resolve_hint.pr_url)
+                   so a stale file cannot resolve another pull request's threads.
 
 Environment:
   GitHub:          GITHUB_TOKEN
@@ -191,7 +193,11 @@ def _collect_github(token: str, url: str) -> dict:
                     "resolved": bool(node.get("isResolved")),
                     "outdated": bool(node.get("isOutdated")),
                     "provider": "github",
-                    "resolve_hint": {"provider": "github", "thread_id": node.get("id")},
+                    "resolve_hint": {
+                        "provider": "github",
+                        "thread_id": node.get("id"),
+                        "pr_url": pr.get("url"),
+                    },
                 }
             )
 
@@ -288,6 +294,7 @@ def _collect_bitbucket(username: str, app_password: str, url: str) -> dict:
                         "repo_slug": repo_slug,
                         "pr_id": pr_id,
                         "comment_id": str(comment.get("id")),
+                        "pr_url": (pr.get("links") or {}).get("html", {}).get("href"),
                     },
                 }
             )
@@ -335,7 +342,17 @@ def _resolve_bitbucket(username: str, app_password: str, hint: dict) -> bool:
     return bool(resp)
 
 
-def _resolve(provider: str, pr_url: str, resolutions: list[dict]) -> None:
+def _normalize_pr_url(url: str | None) -> str | None:
+    if not url:
+        return None
+    return url.split("#", 1)[0].rstrip("/").lower()
+
+
+def _resolve(provider: str, pr_url: str, resolutions: list[dict]) -> int:
+    """Resolve each thread; return the number that failed or belonged to another PR."""
+    failures = 0
+    expected_pr = _normalize_pr_url(pr_url)
+
     if provider == "github":
         token = os.environ.get("GITHUB_TOKEN")
         if not token:
@@ -344,13 +361,27 @@ def _resolve(provider: str, pr_url: str, resolutions: list[dict]) -> None:
             if item.get("provider") != "github":
                 continue
             tid = item.get("thread_id")
+            hint = item.get("resolve_hint") or {}
+            item_pr = _normalize_pr_url(
+                item.get("pr_url") or hint.get("pr_url") or item.get("url")
+            )
+            if not item_pr or item_pr != expected_pr:
+                print(
+                    f"SKIPPED thread {tid}: belongs to {item_pr or 'unknown PR'}, "
+                    f"not {expected_pr}"
+                )
+                failures += 1
+                continue
             try:
                 ok = _resolve_github(token, tid)
             except Exception as exc:  # noqa: BLE001
                 print(f"FAILED thread {tid}: {exc}")
+                failures += 1
                 continue
             print(f"{'RESOLVED' if ok else 'NOT CONFIRMED'} github thread {tid}")
-        return
+            if not ok:
+                failures += 1
+        return failures
 
     if provider == "bitbucket":
         username = os.environ.get("BITBUCKET_USERNAME")
@@ -360,15 +391,29 @@ def _resolve(provider: str, pr_url: str, resolutions: list[dict]) -> None:
         for item in resolutions:
             if item.get("provider") != "bitbucket":
                 continue
+            hint = item.get("resolve_hint") or item
+            item_pr = _normalize_pr_url(
+                item.get("pr_url") or hint.get("pr_url") or item.get("url")
+            )
+            if not item_pr or item_pr != expected_pr:
+                print(
+                    f"SKIPPED comment {item.get('comment_id')}: belongs to "
+                    f"{item_pr or 'unknown PR'}, not {expected_pr}"
+                )
+                failures += 1
+                continue
             try:
-                ok = _resolve_bitbucket(username, app_password, item)
+                ok = _resolve_bitbucket(username, app_password, hint)
             except Exception as exc:  # noqa: BLE001
                 print(f"FAILED comment {item.get('comment_id')}: {exc}")
+                failures += 1
                 continue
             print(
                 f"{'RESOLVED' if ok else 'NOT CONFIRMED'} bitbucket comment {item.get('comment_id')}"
             )
-        return
+            if not ok:
+                failures += 1
+        return failures
 
     raise SystemExit(f"Unsupported provider for resolve: {provider}")
 
@@ -430,7 +475,9 @@ def main() -> None:
             resolutions = json.load(fh)
         if not isinstance(resolutions, list):
             raise SystemExit(f"{args.resolutions} must contain a JSON array")
-        _resolve(provider, args.pr_url, resolutions)
+        failures = _resolve(provider, args.pr_url, resolutions)
+        if failures:
+            raise SystemExit(f"{failures} thread(s)/comment(s) were not resolved")
 
 
 if __name__ == "__main__":

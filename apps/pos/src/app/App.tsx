@@ -25,10 +25,19 @@ export default function App() {
   const clear = useAuthStore((s) => s.clear);
   const setShop = useCartStore((s) => s.setShop);
   const shopId = session?.employee.shopId ?? "s1";
+  const canViewSales = Boolean(
+    session?.employee.permissions.some((permission) =>
+      ["pos.billing", "orders.manage", "reports.view"].includes(permission),
+    ),
+  );
 
   useEffect(() => {
     if (session) setShop(shopId);
   }, [session, shopId, setShop]);
+
+  useEffect(() => {
+    if (tab === "sales" && !canViewSales) setTab("billing");
+  }, [tab, canViewSales]);
 
   useEffect(() => {
     const onUnauthorized = () => clear();
@@ -70,7 +79,7 @@ export default function App() {
       </header>
 
       <nav className="tabs" aria-label="Sections">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.key !== "sales" || canViewSales).map((t) => (
           <button
             key={t.key}
             className={`tab ${tab === t.key ? "active" : ""}`}
@@ -85,7 +94,7 @@ export default function App() {
         {tab === "billing" && <BillingView shopId={shopId} />}
         {tab === "crm" && <CrmView shopId={shopId} />}
         {tab === "cross-store" && <CrossStoreView shopId={shopId} />}
-        {tab === "sales" && <SalesView shopId={shopId} />}
+        {tab === "sales" && canViewSales && <SalesView shopId={shopId} />}
         {tab === "assisted" && <AssistedOrdersView shopId={shopId} />}
       </main>
     </div>

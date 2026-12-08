@@ -18,7 +18,7 @@ def list_products(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
-    conditions = [Product.shop_id == shop_id]
+    conditions = [Product.shop_id == shop_id, Product.is_not_for_sale.is_(False)]
     if q:
         conditions.append(
             or_(Product.name.ilike(f"%{q}%"), Product.category.ilike(f"%{q}%"))
@@ -47,7 +47,12 @@ def list_products(
 def product_summary(shop_id: str = Query("s1"), db: Session = Depends(get_db)):
     products = (
         db.scalar(
-            select(func.count()).select_from(Product).where(Product.shop_id == shop_id)
+            select(func.count())
+            .select_from(Product)
+            .where(
+                Product.shop_id == shop_id,
+                Product.is_not_for_sale.is_(False),
+            )
         )
         or 0
     )
@@ -57,7 +62,10 @@ def product_summary(shop_id: str = Query("s1"), db: Session = Depends(get_db)):
             func.coalesce(func.sum(ProductVariant.stock * Product.unit_price), 0),
         )
         .join(Product, ProductVariant.product_id == Product.id)
-        .where(Product.shop_id == shop_id)
+        .where(
+            Product.shop_id == shop_id,
+            Product.is_not_for_sale.is_(False),
+        )
     ).one()
     return ProductSummaryOut(
         products=int(products),
@@ -76,7 +84,10 @@ def cross_store_products(
     """Products available at OTHER shops, for cross-store availability lookup."""
     stmt = (
         select(Product)
-        .where(Product.shop_id != exclude_shop_id)
+        .where(
+            Product.shop_id != exclude_shop_id,
+            Product.is_not_for_sale.is_(False),
+        )
         .options(selectinload(Product.variants))
         .order_by(Product.name)
         .limit(limit)
@@ -99,6 +110,7 @@ def get_product_by_barcode(
         .join(ProductVariant, ProductVariant.product_id == Product.id)
         .where(
             Product.shop_id == shop_id,
+            Product.is_not_for_sale.is_(False),
             ProductVariant.barcode == barcode,
         )
         .options(selectinload(Product.variants))

@@ -171,9 +171,9 @@ class PosSaleLineIn(BaseModel):
 
 class PosSaleCreate(BaseModel):
     customer_id: int | None = None
-    payment_method: str = "Cash"
-    discount: float = 0
-    tax_percent: float = 5
+    payment_method: str = Field(default="Cash", min_length=1, max_length=24)
+    discount: float = Field(default=0, ge=0)
+    tax_percent: float = Field(default=5, ge=0, le=100)
     items: list[PosSaleLineIn] = Field(min_length=1)
 
 
