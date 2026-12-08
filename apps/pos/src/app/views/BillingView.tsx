@@ -1,5 +1,11 @@
 import { useDeferredValue, useEffect, useState } from "react";
-import { useCustomers, useProducts } from "@shopkid/api";
+import {
+  fetchProductByBarcode,
+  useCreateCustomer,
+  useCreatePosSale,
+  useCustomers,
+  useProducts,
+} from "@shopkid/api";
 import type { Product } from "@shopkid/schemas";
 import { cartTotals, formatINR, useCartStore } from "@shopkid/state";
 
@@ -70,19 +76,109 @@ export function BillingView({ shopId }: { shopId: string }) {
   const customerId = useCartStore((s) => s.customerId);
   const customerName = useCartStore((s) => s.customerName);
   const discount = useCartStore((s) => s.discount);
+  const addItem = useCartStore((s) => s.addItem);
   const setCustomer = useCartStore((s) => s.setCustomer);
   const setDiscount = useCartStore((s) => s.setDiscount);
   const setQty = useCartStore((s) => s.setQty);
   const removeLine = useCartStore((s) => s.removeLine);
   const clear = useCartStore((s) => s.clear);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [payMethod, setPayMethod] = useState("Cash");
+  const [scanStatus, setScanStatus] = useState("");
+  const [addingCustomer, setAddingCustomer] = useState(false);
+  const [newCustomerName, setNewCustomerName] = useState("");
+  const [customerError, setCustomerError] = useState("");
+  const createSale = useCreatePosSale();
+  const createCustomerMutation = useCreateCustomer();
 
   const totals = cartTotals(lines, discount);
 
+  const handleScan = async (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter") return;
+    const code = search.trim();
+    if (!/^[\w-]{6,}$/.test(code)) return;
+    event.preventDefault();
+    try {
+      const product = await fetchProductByBarcode(shopId, code);
+      const variant =
+        product.variants.find((v) => v.barcode === code) ??
+        product.variants.find((v) => v.stock > 0) ??
+        product.variants[0];
+      if (!variant || variant.stock <= 0) {
+        setScanStatus(`${product.name} is out of stock for this barcode`);
+        return;
+      }
+      addItem(product, variant.size);
+      setScanStatus(`Added ${product.name} · ${variant.size}`);
+      setSearch("");
+      setPage(1);
+    } catch (error) {
+      setScanStatus(error instanceof Error ? error.message : "Barcode not found");
+    }
+  };
+
+  const createNewCustomer = () => {
+    const phone = deferredCustomerQuery.trim();
+    setCustomerError("");
+    createCustomerMutation.mutate(
+      { shopId, name: newCustomerName.trim() || phone, phone },
+      {
+        onSuccess: (customer) => {
+          setCustomer(customer.id, customer.name);
+          setCustomerQuery("");
+          setAddingCustomer(false);
+          setNewCustomerName("");
+        },
+        onError: (error) => setCustomerError(error.message),
+      },
+    );
+  };
+
   const completeSale = () => {
     if (!lines.length) return;
-    setMessage(`Sale completed · ${formatINR(totals.total)} (demo, inventory decremented in UI)`);
-    clear();
+    setMessage(null);
+    const snapshot = {
+      customerId,
+      discount,
+      items: lines.map((line) => ({
+        productId: line.productId,
+        size: line.size,
+        qty: line.qty,
+      })),
+    };
+    createSale.mutate(
+      {
+        customerId: customerId ?? undefined,
+        paymentMethod: payMethod,
+        discount,
+        taxPercent: 5,
+        items: snapshot.items,
+      },
+      {
+        onSuccess: (sale) => {
+          setMessage({
+            kind: "success",
+            text: `Sale ${sale.reference} saved · ${formatINR(sale.total)}`,
+          });
+          // Only clear if the cashier has not started/edited another cart.
+          const state = useCartStore.getState();
+          const unchanged =
+            state.customerId === snapshot.customerId &&
+            state.discount === snapshot.discount &&
+            state.lines.length === snapshot.items.length &&
+            state.lines.every((line, index) => {
+              const original = snapshot.items[index];
+              return (
+                line.productId === original.productId &&
+                line.size === original.size &&
+                line.qty === original.qty
+              );
+            });
+          if (unchanged) clear();
+        },
+        onError: (error) => setMessage({ kind: "error", text: error.message }),
+      },
+    );
   };
 
   return (
@@ -92,11 +188,17 @@ export function BillingView({ shopId }: { shopId: string }) {
           <h2>Products · {shopId.toUpperCase()}</h2>
           <input
             className="search compact"
-            placeholder="Search products…"
+            placeholder="Search or scan barcode…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={handleScan}
           />
         </div>
+        {scanStatus && (
+          <p className={`notice ${scanStatus.startsWith("Added") ? "success" : "error"}`}>
+            {scanStatus}
+          </p>
+        )}
         <div className="catalog-scroll">
           {isLoading && <p className="muted pad">Loading catalogue…</p>}
           <div className="catalog-grid">
@@ -169,7 +271,50 @@ export function BillingView({ shopId }: { shopId: string }) {
                     </button>
                   ))}
                   {!customers.length && (
-                    <p className="muted tiny pad">No customer found.</p>
+                    <div className="pad">
+                      <p className="muted tiny">No customer found.</p>
+                      {/[0-9]/.test(deferredCustomerQuery) && !addingCustomer && (
+                        <button
+                          className="btn tiny"
+                          type="button"
+                          onClick={() => {
+                            setAddingCustomer(true);
+                            setNewCustomerName("");
+                            setCustomerError("");
+                          }}
+                        >
+                          + Add new customer
+                        </button>
+                      )}
+                      {addingCustomer && (
+                        <div className="new-customer-form">
+                          <p className="muted tiny">Phone: {deferredCustomerQuery}</p>
+                          <input
+                            placeholder="Customer name"
+                            value={newCustomerName}
+                            onChange={(e) => setNewCustomerName(e.target.value)}
+                          />
+                          {customerError && <p className="notice error">{customerError}</p>}
+                          <div className="row-actions">
+                            <button
+                              className="btn tiny primary"
+                              type="button"
+                              disabled={createCustomerMutation.isPending}
+                              onClick={createNewCustomer}
+                            >
+                              {createCustomerMutation.isPending ? "Creating…" : "Create customer"}
+                            </button>
+                            <button
+                              className="btn tiny"
+                              type="button"
+                              onClick={() => setAddingCustomer(false)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -237,17 +382,25 @@ export function BillingView({ shopId }: { shopId: string }) {
           </p>
         </div>
         <div className="pay-methods">
-          {["Cash", "UPI", "Card", "Split"].map((m, i) => (
-            <button key={m} className={`pay ${i === 0 ? "active" : ""}`}>
-              {m}
+          {["Cash", "UPI", "Card", "Split"].map((method) => (
+            <button
+              key={method}
+              className={`pay ${payMethod === method ? "active" : ""}`}
+              onClick={() => setPayMethod(method)}
+            >
+              {method}
             </button>
           ))}
         </div>
-        <button className="btn primary block" onClick={completeSale} disabled={!lines.length}>
-          Complete sale
+        <button
+          className="btn primary block"
+          onClick={completeSale}
+          disabled={!lines.length || createSale.isPending}
+        >
+          {createSale.isPending ? "Saving sale…" : "Complete sale"}
         </button>
-        <p className="muted tiny center">Simulated · no real payment taken</p>
-        {message && <p className="notice success">{message}</p>}
+        <p className="muted tiny center">Demo payment · stock updates in the database</p>
+        {message && <p className={`notice ${message.kind}`}>{message.text}</p>}
       </aside>
     </div>
   );

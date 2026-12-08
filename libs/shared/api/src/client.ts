@@ -5,6 +5,7 @@ import {
   CustomerSchema,
   EmployeeSchema,
   LoginInputSchema,
+  PosSaleSchema,
   ProductSchema,
   SessionSchema,
   ShopSchema,
@@ -16,6 +17,7 @@ import {
   type EmployeeStatus,
   type LoginInput,
   type Permission,
+  type PosSale,
   type Product,
   type Session,
   type Shop,
@@ -97,6 +99,41 @@ interface ApiPage<T> {
   total: number;
   limit: number;
   offset: number;
+}
+
+export interface CreatePosSaleInput {
+  customerId?: string;
+  paymentMethod: string;
+  discount: number;
+  taxPercent?: number;
+  items: { productId: string; size: string; qty: number }[];
+}
+
+interface ApiPosSaleLine {
+  id: number;
+  product_id: number;
+  variant_id: number | null;
+  product_name: string;
+  size: string;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+}
+
+interface ApiPosSale {
+  id: number;
+  reference: string;
+  shop_id: string;
+  customer_id: number | null;
+  customer_name: string | null;
+  subtotal: number;
+  discount: number;
+  tax: number;
+  total: number;
+  payment_method: string;
+  created_at: string;
+  items_count: number;
+  lines: ApiPosSaleLine[];
 }
 
 export interface Page<T> {
@@ -370,4 +407,89 @@ export async function updateEmployeeStatus(
     { method: "PATCH" },
   );
   return mapEmployee(employee);
+}
+
+/* ------------------------- POS sales & barcode ------------------------- */
+
+function mapPosSale(sale: ApiPosSale): PosSale {
+  return PosSaleSchema.parse({
+    id: String(sale.id),
+    reference: sale.reference,
+    shopId: sale.shop_id,
+    customerName: sale.customer_name,
+    itemsCount: sale.items_count,
+    subtotal: sale.subtotal,
+    discount: sale.discount,
+    tax: sale.tax,
+    total: sale.total,
+    paymentMethod: sale.payment_method,
+    createdAt: sale.created_at,
+    lines: (sale.lines ?? []).map((line) => ({
+      id: String(line.id),
+      productName: line.product_name,
+      size: line.size,
+      qty: line.qty,
+      unitPrice: line.unit_price,
+      lineTotal: line.line_total,
+    })),
+  });
+}
+
+export async function fetchProductByBarcode(
+  shopId: string,
+  barcode: string,
+): Promise<Product> {
+  const product = await apiRequest<ApiProduct>(
+    `/products/barcode/${encodeURIComponent(barcode)}?shop_id=${encodeURIComponent(shopId)}`,
+  );
+  return mapProduct(product);
+}
+
+export async function createCustomer(
+  shopId: string,
+  input: { name: string; phone?: string; email?: string },
+): Promise<Customer> {
+  const customer = await apiRequest<ApiCustomer>(
+    `/customers?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+  return mapCustomer(customer);
+}
+
+export async function fetchPosSales(
+  shopId: string,
+  dateFrom?: string,
+  dateTo?: string,
+  page = 1,
+  pageSize = 25,
+): Promise<Page<PosSale>> {
+  const params = new URLSearchParams({
+    shop_id: shopId,
+    limit: String(pageSize),
+    offset: String((page - 1) * pageSize),
+  });
+  if (dateFrom) params.set("from", dateFrom);
+  if (dateTo) params.set("to", dateTo);
+  const response = await apiRequest<ApiPage<ApiPosSale>>(
+    `/pos-sales?${params.toString()}`,
+  );
+  return { ...response, items: response.items.map(mapPosSale) };
+}
+
+export async function createPosSale(input: CreatePosSaleInput): Promise<PosSale> {
+  const sale = await apiRequest<ApiPosSale>("/pos-sales", {
+    method: "POST",
+    body: JSON.stringify({
+      customer_id: input.customerId ? Number(input.customerId) : undefined,
+      payment_method: input.paymentMethod,
+      discount: input.discount,
+      tax_percent: input.taxPercent ?? 5,
+      items: input.items.map((item) => ({
+        product_id: Number(item.productId),
+        size: item.size,
+        qty: item.qty,
+      })),
+    }),
+  });
+  return mapPosSale(sale);
 }

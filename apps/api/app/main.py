@@ -6,7 +6,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.db import SessionLocal, engine
 from app.models import Base
-from app.routers import assisted_orders, auth, customers, imports, products, shops, staff
+from app.routers import (
+    assisted_orders,
+    auth,
+    customers,
+    imports,
+    pos_sales,
+    products,
+    shops,
+    staff,
+)
 from app.seed import seed_database
 
 
@@ -43,6 +52,7 @@ app.include_router(auth.router, prefix=api_prefix)
 app.include_router(staff.router, prefix=api_prefix)
 app.include_router(imports.router, prefix=api_prefix)
 app.include_router(assisted_orders.router, prefix=api_prefix)
+app.include_router(pos_sales.router, prefix=api_prefix)
 
 
 @app.get("/health")

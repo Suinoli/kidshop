@@ -6,14 +6,16 @@ import { CrmView } from "./views/CrmView";
 import { CrossStoreView } from "./views/CrossStoreView";
 import { AssistedOrdersView } from "./views/AssistedOrdersView";
 import { LoginView } from "./views/LoginView";
+import { SalesView } from "./views/SalesView";
 
-type Tab = "billing" | "crm" | "cross-store" | "orders";
+type Tab = "billing" | "crm" | "cross-store" | "sales" | "assisted";
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "billing", label: "Billing", icon: "🧾" },
   { key: "crm", label: "CRM", icon: "👥" },
   { key: "cross-store", label: "Cross-store", icon: "🔄" },
-  { key: "orders", label: "Assisted orders", icon: "📦" },
+  { key: "sales", label: "Orders", icon: "📋" },
+  { key: "assisted", label: "Assisted", icon: "📦" },
 ];
 
 export default function App() {
@@ -23,10 +25,19 @@ export default function App() {
   const clear = useAuthStore((s) => s.clear);
   const setShop = useCartStore((s) => s.setShop);
   const shopId = session?.employee.shopId ?? "s1";
+  const canViewSales = Boolean(
+    session?.employee.permissions.some((permission) =>
+      ["pos.billing", "orders.manage", "reports.view"].includes(permission),
+    ),
+  );
 
   useEffect(() => {
     if (session) setShop(shopId);
   }, [session, shopId, setShop]);
+
+  useEffect(() => {
+    if (tab === "sales" && !canViewSales) setTab("billing");
+  }, [tab, canViewSales]);
 
   useEffect(() => {
     const onUnauthorized = () => clear();
@@ -68,7 +79,7 @@ export default function App() {
       </header>
 
       <nav className="tabs" aria-label="Sections">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.key !== "sales" || canViewSales).map((t) => (
           <button
             key={t.key}
             className={`tab ${tab === t.key ? "active" : ""}`}
@@ -83,7 +94,8 @@ export default function App() {
         {tab === "billing" && <BillingView shopId={shopId} />}
         {tab === "crm" && <CrmView shopId={shopId} />}
         {tab === "cross-store" && <CrossStoreView shopId={shopId} />}
-        {tab === "orders" && <AssistedOrdersView shopId={shopId} />}
+        {tab === "sales" && canViewSales && <SalesView shopId={shopId} />}
+        {tab === "assisted" && <AssistedOrdersView shopId={shopId} />}
       </main>
     </div>
   );
