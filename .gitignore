@@ -14,3 +14,4 @@ __pycache__/
 .env
 .env.local
 .codeant-pr-comments.json
+DEPLOYMENT.md
