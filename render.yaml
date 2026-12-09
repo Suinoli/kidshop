@@ -1,0 +1,27 @@
+# Render Blueprint for the ShopKid API (free tier).
+# Deploy: Render Dashboard -> New -> Blueprint -> pick this repo.
+services:
+  - type: web
+    name: shopkid-api
+    runtime: python
+    plan: free
+    rootDir: apps/api
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      # Paste your Neon DIRECT connection string when prompted.
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AUTO_CREATE_TABLES
+        value: "true"
+      - key: SEED_DEMO
+        value: "true"
+      # Comma-separated origins of your deployed frontends.
+      - key: CORS_ORIGINS
+        sync: false
+      # Allow Vercel preview deployments (optional).
+      - key: CORS_ORIGIN_REGEX
+        value: "https://.*\\.vercel\\.app"

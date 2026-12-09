@@ -211,6 +211,11 @@ class PosSale(Base, TimestampMixin):
     )
     subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     discount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    discount_type: Mapped[str] = mapped_column(String(16), default="fixed")
+    discount_value: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=Decimal("0")
+    )
+    payments: Mapped[list] = mapped_column(JSON, default=list)
     tax: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     total: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     payment_method: Mapped[str] = mapped_column(String(24), default="Cash")

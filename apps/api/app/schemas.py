@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
@@ -169,11 +169,19 @@ class PosSaleLineIn(BaseModel):
     qty: int = Field(ge=1)
 
 
+class PosSalePaymentIn(BaseModel):
+    method: str = Field(min_length=1, max_length=24)
+    amount: float = Field(gt=0)
+
+
 class PosSaleCreate(BaseModel):
     customer_id: int | None = None
     payment_method: str = Field(default="Cash", min_length=1, max_length=24)
     discount: float = Field(default=0, ge=0)
+    discount_type: Literal["fixed", "percentage"] = "fixed"
+    discount_value: float | None = Field(default=None, ge=0)
     tax_percent: float = Field(default=5, ge=0, le=100)
+    payments: list[PosSalePaymentIn] = Field(default_factory=list)
     items: list[PosSaleLineIn] = Field(min_length=1)
 
 
@@ -198,6 +206,9 @@ class PosSaleOut(BaseModel):
     customer_name: str | None = None
     subtotal: float
     discount: float
+    discount_type: str = "fixed"
+    discount_value: float = 0
+    payments: list[dict] = []
     tax: float
     total: float
     payment_method: str

@@ -36,18 +36,22 @@ export interface CartLine {
   shopId: string;
 }
 
+export type DiscountType = "fixed" | "percentage";
+
 interface CartState {
   shopId: string | null;
   lines: CartLine[];
   customerId: string | null;
   customerName: string | null;
   discount: number;
+  discountType: DiscountType;
   setShop: (shopId: string) => void;
   addItem: (product: Product, size?: string) => void;
   setQty: (productId: string, size: string, qty: number) => void;
   removeLine: (productId: string, size: string) => void;
   setCustomer: (customerId: string | null, customerName?: string | null) => void;
   setDiscount: (discount: number) => void;
+  setDiscountType: (discountType: DiscountType) => void;
   clear: () => void;
 }
 
@@ -57,6 +61,7 @@ export const useCartStore = create<CartState>((set) => ({
   customerId: null,
   customerName: null,
   discount: 0,
+  discountType: "fixed",
 
   setShop: (shopId) =>
     set((state) =>
@@ -68,6 +73,7 @@ export const useCartStore = create<CartState>((set) => ({
             customerId: null,
             customerName: null,
             discount: 0,
+            discountType: "fixed",
           },
     ),
 
@@ -130,14 +136,29 @@ export const useCartStore = create<CartState>((set) => ({
   setCustomer: (customerId, customerName = null) =>
     set({ customerId, customerName }),
   setDiscount: (discount) => set({ discount: Math.max(0, discount) }),
-  clear: () => set({ lines: [], customerId: null, customerName: null, discount: 0 }),
+  setDiscountType: (discountType) => set({ discountType }),
+  clear: () =>
+    set({
+      lines: [],
+      customerId: null,
+      customerName: null,
+      discount: 0,
+      discountType: "fixed",
+    }),
 }));
 
-export function cartTotals(lines: CartLine[], discount: number) {
+export function cartTotals(
+  lines: CartLine[],
+  discountValue: number,
+  discountType: DiscountType = "fixed",
+) {
   const subtotal = lines.reduce((n, l) => n + l.price * l.qty, 0);
-  const cappedDiscount = Math.min(discount, subtotal);
-  const tax = Math.round((subtotal - cappedDiscount) * 0.05);
-  const total = subtotal - cappedDiscount + tax;
+  const raw = Math.max(0, discountValue);
+  const requested =
+    discountType === "percentage" ? (subtotal * Math.min(raw, 100)) / 100 : raw;
+  const cappedDiscount = Math.round(Math.min(requested, subtotal) * 100) / 100;
+  const tax = Math.round((subtotal - cappedDiscount) * 0.05 * 100) / 100;
+  const total = Math.round((subtotal - cappedDiscount + tax) * 100) / 100;
   return {
     subtotal,
     discount: cappedDiscount,
@@ -149,4 +170,16 @@ export function cartTotals(lines: CartLine[], discount: number) {
 
 export function formatINR(n: number) {
   return "₹" + Math.round(n).toLocaleString("en-IN");
+}
+
+export function formatINRExact(n: number) {
+  const rounded = Math.round(n * 100) / 100;
+  const hasPaise = Math.abs(rounded - Math.round(rounded)) > 0.004;
+  return (
+    "₹" +
+    rounded.toLocaleString("en-IN", {
+      minimumFractionDigits: hasPaise ? 2 : 0,
+      maximumFractionDigits: 2,
+    })
+  );
 }

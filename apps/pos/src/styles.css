@@ -1013,6 +1013,88 @@ input {
   text-align: right;
 }
 
+/* Discount, split payments, share */
+.discount-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.discount-input select {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 3px 5px;
+  font-size: 11px;
+  background: #fff;
+}
+
+.split-payments {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.split-payments label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.split-payments input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px;
+  font-size: 12px;
+  outline: none;
+}
+
+.split-payments p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.share-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.share-links a {
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: none;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 9px;
+  color: var(--ink-2);
+}
+
+.share-links a:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.share-links.compact {
+  margin-top: 0;
+  gap: 5px;
+}
+
+.share-links.compact a {
+  padding: 3px 7px;
+  font-size: 10px;
+}
+
+.orders-view .data-table th:last-child {
+  width: 176px;
+}
+
 /* Responsive */@media (max-width: 1100px) {
   .billing-grid {
     grid-template-columns: 1fr 1fr;

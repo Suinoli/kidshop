@@ -104,8 +104,10 @@ interface ApiPage<T> {
 export interface CreatePosSaleInput {
   customerId?: string;
   paymentMethod: string;
-  discount: number;
+  discountType: "fixed" | "percentage";
+  discountValue: number;
   taxPercent?: number;
+  payments: { method: string; amount: number }[];
   items: { productId: string; size: string; qty: number }[];
 }
 
@@ -128,6 +130,9 @@ interface ApiPosSale {
   customer_name: string | null;
   subtotal: number;
   discount: number;
+  discount_type: string;
+  discount_value: number;
+  payments: { method: string; amount: number }[];
   tax: number;
   total: number;
   payment_method: string;
@@ -420,6 +425,9 @@ function mapPosSale(sale: ApiPosSale): PosSale {
     itemsCount: sale.items_count,
     subtotal: sale.subtotal,
     discount: sale.discount,
+    discountType: sale.discount_type === "percentage" ? "percentage" : "fixed",
+    discountValue: sale.discount_value,
+    payments: sale.payments ?? [],
     tax: sale.tax,
     total: sale.total,
     paymentMethod: sale.payment_method,
@@ -482,7 +490,12 @@ export async function createPosSale(input: CreatePosSaleInput): Promise<PosSale>
     body: JSON.stringify({
       customer_id: input.customerId ? Number(input.customerId) : undefined,
       payment_method: input.paymentMethod,
-      discount: input.discount,
+      discount_type: input.discountType,
+      discount_value: input.discountValue,
+      payments: input.payments.map((payment) => ({
+        method: payment.method,
+        amount: payment.amount,
+      })),
       tax_percent: input.taxPercent ?? 5,
       items: input.items.map((item) => ({
         product_id: Number(item.productId),
