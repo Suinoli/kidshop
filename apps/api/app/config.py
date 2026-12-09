@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +16,22 @@ class Settings(BaseSettings):
     auto_create_tables: bool = True
     seed_demo: bool = True
     cors_origins: str = "http://localhost:4200,http://localhost:4300"
+    # Optional regex to allow dynamic origins (e.g. Vercel preview URLs).
+    cors_origin_regex: str = ""
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalize_database_url(cls, value: str) -> str:
+        """Accept plain Postgres URLs from managed providers (Neon, Render, ...).
+
+        Providers hand out ``postgres://`` or ``postgresql://`` URLs, but the
+        psycopg 3 SQLAlchemy dialect needs ``postgresql+psycopg://``.
+        """
+        if value.startswith("postgres://"):
+            value = "postgresql://" + value[len("postgres://") :]
+        if value.startswith("postgresql://"):
+            value = "postgresql+psycopg://" + value[len("postgresql://") :]
+        return value
 
     @property
     def cors_origin_list(self) -> list[str]:

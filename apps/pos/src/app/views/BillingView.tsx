@@ -5,9 +5,11 @@ import {
   useCreatePosSale,
   useCustomers,
   useProducts,
+  useShops,
 } from "@shopkid/api";
-import type { Product } from "@shopkid/schemas";
-import { cartTotals, formatINR, useCartStore } from "@shopkid/state";
+import type { PosSale, Product } from "@shopkid/schemas";
+import { cartTotals, formatINR, formatINRExact, useCartStore } from "@shopkid/state";
+import { buildInvoiceText, emailUrl, smsUrl, whatsappUrl } from "../lib/invoice";
 
 function ProductCard({ product }: { product: Product }) {
   const [size, setSize] = useState(product.sizes[0]);
@@ -76,22 +78,39 @@ export function BillingView({ shopId }: { shopId: string }) {
   const customerId = useCartStore((s) => s.customerId);
   const customerName = useCartStore((s) => s.customerName);
   const discount = useCartStore((s) => s.discount);
+  const discountType = useCartStore((s) => s.discountType);
   const addItem = useCartStore((s) => s.addItem);
   const setCustomer = useCartStore((s) => s.setCustomer);
   const setDiscount = useCartStore((s) => s.setDiscount);
+  const setDiscountType = useCartStore((s) => s.setDiscountType);
   const setQty = useCartStore((s) => s.setQty);
   const removeLine = useCartStore((s) => s.removeLine);
   const clear = useCartStore((s) => s.clear);
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [payMethod, setPayMethod] = useState("Cash");
+  const [splitPayments, setSplitPayments] = useState<Record<string, string>>({
+    Cash: "",
+    UPI: "",
+    Card: "",
+  });
+  const [lastSale, setLastSale] = useState<PosSale | null>(null);
   const [scanStatus, setScanStatus] = useState("");
   const [addingCustomer, setAddingCustomer] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState("");
   const [customerError, setCustomerError] = useState("");
   const createSale = useCreatePosSale();
   const createCustomerMutation = useCreateCustomer();
+  const { data: shops } = useShops();
+  const shopName = shops?.find((shop) => shop.id === shopId)?.name ?? "ShopKid";
 
-  const totals = cartTotals(lines, discount);
+  const totals = cartTotals(lines, discount, discountType);
+  const isSplit = payMethod === "Split";
+  const splitTotal = Object.values(splitPayments).reduce(
+    (sum, value) => sum + (Number(value) || 0),
+    0,
+  );
+  const splitRemaining = Math.round((totals.total - splitTotal) * 100) / 100;
+  const invoice = lastSale ? buildInvoiceText(lastSale, shopName) : "";
 
   const handleScan = async (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter") return;
@@ -137,9 +156,28 @@ export function BillingView({ shopId }: { shopId: string }) {
   const completeSale = () => {
     if (!lines.length) return;
     setMessage(null);
+
+    if (isSplit && Math.abs(splitRemaining) > 0.01) {
+      setMessage({
+        kind: "error",
+        text:
+          splitRemaining > 0
+            ? `Split payments are short by ${formatINRExact(splitRemaining)}`
+            : `Split payments exceed the total by ${formatINRExact(-splitRemaining)}`,
+      });
+      return;
+    }
+
+    const payments = isSplit
+      ? Object.entries(splitPayments)
+          .map(([method, value]) => ({ method, amount: Number(value) || 0 }))
+          .filter((payment) => payment.amount > 0)
+      : [{ method: payMethod, amount: totals.total }];
+
     const snapshot = {
       customerId,
       discount,
+      discountType,
       items: lines.map((line) => ({
         productId: line.productId,
         size: line.size,
@@ -149,22 +187,27 @@ export function BillingView({ shopId }: { shopId: string }) {
     createSale.mutate(
       {
         customerId: customerId ?? undefined,
-        paymentMethod: payMethod,
-        discount,
+        paymentMethod: isSplit ? "Split" : payMethod,
+        discountType,
+        discountValue: discount,
         taxPercent: 5,
+        payments,
         items: snapshot.items,
       },
       {
         onSuccess: (sale) => {
+          setLastSale(sale);
+          setSplitPayments({ Cash: "", UPI: "", Card: "" });
           setMessage({
             kind: "success",
-            text: `Sale ${sale.reference} saved · ${formatINR(sale.total)}`,
+            text: `Sale ${sale.reference} saved · ${formatINRExact(sale.total)}`,
           });
           // Only clear if the cashier has not started/edited another cart.
           const state = useCartStore.getState();
           const unchanged =
             state.customerId === snapshot.customerId &&
             state.discount === snapshot.discount &&
+            state.discountType === snapshot.discountType &&
             state.lines.length === snapshot.items.length &&
             state.lines.every((line, index) => {
               const original = snapshot.items[index];
@@ -348,27 +391,37 @@ export function BillingView({ shopId }: { shopId: string }) {
         <div className="cart-totals">
           <div className="row">
             <span>Subtotal</span>
-            <span>{formatINR(totals.subtotal)}</span>
+            <span>{formatINRExact(totals.subtotal)}</span>
           </div>
           <div className="row">
-            <label>
+            <label className="discount-input">
               Discount
+              <select
+                value={discountType}
+                onChange={(e) =>
+                  setDiscountType(e.target.value === "percentage" ? "percentage" : "fixed")
+                }
+              >
+                <option value="fixed">₹</option>
+                <option value="percentage">%</option>
+              </select>
               <input
                 type="number"
                 min={0}
+                max={discountType === "percentage" ? 100 : undefined}
                 value={discount}
                 onChange={(e) => setDiscount(Number(e.target.value) || 0)}
               />
             </label>
-            <span>− {formatINR(totals.discount)}</span>
+            <span>− {formatINRExact(totals.discount)}</span>
           </div>
           <div className="row">
             <span>Tax (5%)</span>
-            <span>{formatINR(totals.tax)}</span>
+            <span>{formatINRExact(totals.tax)}</span>
           </div>
           <div className="row total">
             <span>Total</span>
-            <span>{formatINR(totals.total)}</span>
+            <span>{formatINRExact(totals.total)}</span>
           </div>
         </div>
       </section>
@@ -376,7 +429,7 @@ export function BillingView({ shopId }: { shopId: string }) {
       <aside className="panel checkout-panel">
         <div className="amount-card">
           <p className="muted small">Amount payable</p>
-          <p className="amount">{formatINR(totals.total)}</p>
+          <p className="amount">{formatINRExact(totals.total)}</p>
           <p className="muted small">
             {totals.count} item(s) · {customerName ?? "Walk-in"}
           </p>
@@ -392,15 +445,56 @@ export function BillingView({ shopId }: { shopId: string }) {
             </button>
           ))}
         </div>
+        {isSplit && (
+          <div className="split-payments">
+            {["Cash", "UPI", "Card"].map((method) => (
+              <label key={method}>
+                <span>{method}</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={splitPayments[method]}
+                  onChange={(e) =>
+                    setSplitPayments((previous) => ({
+                      ...previous,
+                      [method]: e.target.value,
+                    }))
+                  }
+                />
+              </label>
+            ))}
+            <p className={`muted tiny ${Math.abs(splitRemaining) <= 0.01 ? "" : "stock-out"}`}>
+              {Math.abs(splitRemaining) <= 0.01
+                ? "Payments balanced"
+                : splitRemaining > 0
+                  ? `Remaining ₹${splitRemaining.toFixed(2)}`
+                  : `Over by ₹${(-splitRemaining).toFixed(2)}`}
+            </p>
+          </div>
+        )}
         <button
           className="btn primary block"
           onClick={completeSale}
-          disabled={!lines.length || createSale.isPending}
+          disabled={
+            !lines.length ||
+            createSale.isPending ||
+            (isSplit && Math.abs(splitRemaining) > 0.01)
+          }
         >
           {createSale.isPending ? "Saving sale…" : "Complete sale"}
         </button>
         <p className="muted tiny center">Demo payment · stock updates in the database</p>
         {message && <p className={`notice ${message.kind}`}>{message.text}</p>}
+        {lastSale && (
+          <div className="share-links">
+            <span className="muted tiny">Share invoice:</span>
+            <a href={whatsappUrl(invoice)} target="_blank" rel="noreferrer">
+              WhatsApp
+            </a>
+            <a href={emailUrl(invoice, `Invoice ${lastSale.reference}`)}>Email</a>
+            <a href={smsUrl(invoice)}>SMS</a>
+          </div>
+        )}
       </aside>
     </div>
   );
