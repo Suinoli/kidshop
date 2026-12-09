@@ -221,3 +221,84 @@ export const PosSaleSchema = z.object({
 });
 export type PosSale = z.infer<typeof PosSaleSchema>;
 
+/* ------------------------------------------------------------------ */
+/* Seller onboarding & workspace (Phase B)                             */
+/* ------------------------------------------------------------------ */
+
+export const BusinessTypeSchema = z.enum([
+  "store",
+  "multi_location",
+  "brand",
+  "combination",
+]);
+export type BusinessType = z.infer<typeof BusinessTypeSchema>;
+
+export const FulfillmentOptionSchema = z.enum(["pickup", "ship_from_store"]);
+export type FulfillmentOption = z.infer<typeof FulfillmentOptionSchema>;
+
+export const SellerProfileSchema = z.object({
+  shopId: z.string(),
+  businessName: z.string(),
+  businessType: BusinessTypeSchema,
+  contactEmail: z.string(),
+  contactPhone: z.string(),
+  legalEntityId: z.string().nullable().optional(),
+  description: z.string(),
+  status: z.string(),
+  payoutStatus: z.string(),
+});
+export type SellerProfile = z.infer<typeof SellerProfileSchema>;
+
+export const SellerLocationSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  addressLine1: z.string(),
+  addressLine2: z.string(),
+  city: z.string(),
+  state: z.string(),
+  postalCode: z.string(),
+  country: z.string(),
+  timezone: z.string(),
+  fulfillmentOptions: z.array(FulfillmentOptionSchema),
+  allowNegativeStock: z.boolean(),
+  adjustmentApprovalThreshold: z.number(),
+  isActive: z.boolean(),
+});
+export type SellerLocation = z.infer<typeof SellerLocationSchema>;
+
+export const PayoutInfoSchema = z.object({
+  method: z.enum(["bank", "upi"]),
+  accountName: z.string(),
+  accountNumberMasked: z.string(),
+  ifsc: z.string(),
+  upiId: z.string(),
+  gstin: z.string(),
+  verificationStatus: z.string(),
+});
+export type PayoutInfo = z.infer<typeof PayoutInfoSchema>;
+
+export const OnboardingTaskSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  status: z.enum(["pending", "done", "blocked"]),
+  blockedReason: z.string().nullable().optional(),
+  sortOrder: z.number(),
+});
+export type OnboardingTask = z.infer<typeof OnboardingTaskSchema>;
+
+export const OnboardingSchema = z.object({
+  tasks: z.array(OnboardingTaskSchema),
+  completed: z.number(),
+  total: z.number(),
+  percent: z.number(),
+});
+export type Onboarding = z.infer<typeof OnboardingSchema>;
+
+export const SellerMeSchema = z.object({
+  profile: SellerProfileSchema.nullable(),
+  locations: z.array(SellerLocationSchema),
+  payout: PayoutInfoSchema.nullable(),
+  onboarding: OnboardingSchema,
+});
+export type SellerMe = z.infer<typeof SellerMeSchema>;
+

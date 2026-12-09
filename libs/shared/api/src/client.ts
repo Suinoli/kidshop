@@ -7,6 +7,10 @@ import {
   LoginInputSchema,
   PosSaleSchema,
   ProductSchema,
+  PayoutInfoSchema,
+  SellerLocationSchema,
+  SellerMeSchema,
+  SellerProfileSchema,
   SessionSchema,
   ShopSchema,
   type AssistedOrder,
@@ -19,6 +23,12 @@ import {
   type Permission,
   type PosSale,
   type Product,
+  type BusinessType,
+  type FulfillmentOption,
+  type PayoutInfo,
+  type SellerLocation,
+  type SellerMe,
+  type SellerProfile,
   type Session,
   type Shop,
 } from "@shopkid/schemas";
@@ -505,4 +515,232 @@ export async function createPosSale(input: CreatePosSaleInput): Promise<PosSale>
     }),
   });
   return mapPosSale(sale);
+}
+
+/* ---------------------- Seller onboarding (Phase B) ---------------------- */
+
+interface ApiSellerProfile {
+  shop_id: string;
+  business_name: string;
+  business_type: string;
+  contact_email: string;
+  contact_phone: string;
+  legal_entity_id: string | null;
+  description: string;
+  status: string;
+  payout_status: string;
+}
+
+interface ApiLocation {
+  id: number;
+  name: string;
+  address_line1: string;
+  address_line2: string;
+  city: string;
+  state: string;
+  postal_code: string;
+  country: string;
+  timezone: string;
+  fulfillment_options: string[];
+  allow_negative_stock: boolean;
+  adjustment_approval_threshold: number;
+  is_active: boolean;
+}
+
+interface ApiPayout {
+  method: string;
+  account_name: string;
+  account_number_masked: string;
+  ifsc: string;
+  upi_id: string;
+  gstin: string;
+  verification_status: string;
+}
+
+interface ApiOnboardingTask {
+  key: string;
+  label: string;
+  status: string;
+  blocked_reason: string | null;
+  sort_order: number;
+}
+
+interface ApiOnboarding {
+  tasks: ApiOnboardingTask[];
+  completed: number;
+  total: number;
+  percent: number;
+}
+
+interface ApiSellerMe {
+  profile: ApiSellerProfile | null;
+  locations: ApiLocation[];
+  payout: ApiPayout | null;
+  onboarding: ApiOnboarding;
+}
+
+function mapSellerProfile(p: ApiSellerProfile): SellerProfile {
+  return SellerProfileSchema.parse({
+    shopId: p.shop_id,
+    businessName: p.business_name,
+    businessType: p.business_type,
+    contactEmail: p.contact_email,
+    contactPhone: p.contact_phone,
+    legalEntityId: p.legal_entity_id,
+    description: p.description,
+    status: p.status,
+    payoutStatus: p.payout_status,
+  });
+}
+
+function mapLocation(l: ApiLocation): SellerLocation {
+  return SellerLocationSchema.parse({
+    id: String(l.id),
+    name: l.name,
+    addressLine1: l.address_line1,
+    addressLine2: l.address_line2,
+    city: l.city,
+    state: l.state,
+    postalCode: l.postal_code,
+    country: l.country,
+    timezone: l.timezone,
+    fulfillmentOptions: l.fulfillment_options,
+    allowNegativeStock: l.allow_negative_stock,
+    adjustmentApprovalThreshold: l.adjustment_approval_threshold,
+    isActive: l.is_active,
+  });
+}
+
+function mapPayout(p: ApiPayout): PayoutInfo {
+  return PayoutInfoSchema.parse({
+    method: p.method,
+    accountName: p.account_name,
+    accountNumberMasked: p.account_number_masked,
+    ifsc: p.ifsc,
+    upiId: p.upi_id,
+    gstin: p.gstin,
+    verificationStatus: p.verification_status,
+  });
+}
+
+export async function fetchSellerMe(): Promise<SellerMe> {
+  const me = await apiRequest<ApiSellerMe>("/sellers/me");
+  return SellerMeSchema.parse({
+    profile: me.profile ? mapSellerProfile(me.profile) : null,
+    locations: me.locations.map(mapLocation),
+    payout: me.payout ? mapPayout(me.payout) : null,
+    onboarding: {
+      tasks: me.onboarding.tasks.map((t) => ({
+        key: t.key,
+        label: t.label,
+        status: t.status,
+        blockedReason: t.blocked_reason,
+        sortOrder: t.sort_order,
+      })),
+      completed: me.onboarding.completed,
+      total: me.onboarding.total,
+      percent: me.onboarding.percent,
+    },
+  });
+}
+
+export interface SellerProfileInput {
+  businessName: string;
+  businessType: BusinessType;
+  contactEmail: string;
+  contactPhone: string;
+  legalEntityId?: string | null;
+  description: string;
+}
+
+export async function updateSellerProfile(
+  input: SellerProfileInput,
+): Promise<SellerProfile> {
+  const profile = await apiRequest<ApiSellerProfile>("/sellers/me", {
+    method: "PUT",
+    body: JSON.stringify({
+      business_name: input.businessName,
+      business_type: input.businessType,
+      contact_email: input.contactEmail,
+      contact_phone: input.contactPhone,
+      legal_entity_id: input.legalEntityId || null,
+      description: input.description,
+    }),
+  });
+  return mapSellerProfile(profile);
+}
+
+export interface SellerLocationInput {
+  name: string;
+  city: string;
+  postalCode: string;
+  state?: string;
+  addressLine1?: string;
+  timezone?: string;
+  fulfillmentOptions?: FulfillmentOption[];
+}
+
+export async function createSellerLocation(
+  input: SellerLocationInput,
+): Promise<SellerLocation> {
+  const location = await apiRequest<ApiLocation>("/sellers/me/locations", {
+    method: "POST",
+    body: JSON.stringify({
+      name: input.name,
+      city: input.city,
+      postal_code: input.postalCode,
+      state: input.state ?? "",
+      address_line1: input.addressLine1 ?? "",
+      timezone: input.timezone ?? "Asia/Kolkata",
+      fulfillment_options: input.fulfillmentOptions ?? ["pickup", "ship_from_store"],
+    }),
+  });
+  return mapLocation(location);
+}
+
+export async function updateSellerLocation(
+  locationId: string,
+  input: Partial<SellerLocationInput> & { isActive?: boolean },
+): Promise<SellerLocation> {
+  const location = await apiRequest<ApiLocation>(
+    `/sellers/me/locations/${locationId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: input.name,
+        city: input.city,
+        postal_code: input.postalCode,
+        state: input.state,
+        address_line1: input.addressLine1,
+        timezone: input.timezone,
+        fulfillment_options: input.fulfillmentOptions,
+        is_active: input.isActive,
+      }),
+    },
+  );
+  return mapLocation(location);
+}
+
+export interface PayoutInput {
+  method: "bank" | "upi";
+  accountName: string;
+  accountNumber: string;
+  ifsc: string;
+  upiId: string;
+  gstin: string;
+}
+
+export async function updatePayout(input: PayoutInput): Promise<PayoutInfo> {
+  const payout = await apiRequest<ApiPayout>("/sellers/me/payout", {
+    method: "PUT",
+    body: JSON.stringify({
+      method: input.method,
+      account_name: input.accountName,
+      account_number: input.accountNumber,
+      ifsc: input.ifsc,
+      upi_id: input.upiId,
+      gstin: input.gstin,
+    }),
+  });
+  return mapPayout(payout);
 }

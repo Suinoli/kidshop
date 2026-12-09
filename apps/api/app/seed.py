@@ -3,9 +3,16 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Employee, FeatureFlag, SellerLocation, Shop
+from app.models import (
+    Employee,
+    FeatureFlag,
+    SellerLocation,
+    SellerProfile,
+    Shop,
+)
 from app.permissions import ROLE_PERMISSIONS
 from app.security import hash_password
+from app.services.onboarding import ensure_tasks
 from app.services.taxonomy import seed_size_taxonomy
 
 DEMO_PASSWORD = "demo1234"
@@ -120,6 +127,26 @@ def seed_database(db: Session) -> None:
                     password_hash=hash_password(DEMO_PASSWORD),
                 )
             )
+
+    # Seller business profiles for the demo shops.
+    for shop in SHOPS:
+        if db.get(SellerProfile, shop["id"]) is None:
+            db.add(
+                SellerProfile(
+                    shop_id=shop["id"],
+                    business_name=shop["name"],
+                    business_type="store",
+                    contact_email=f"admin@{shop['id']}.shopkid.test",
+                    status="active",
+                    payout_status="unverified",
+                )
+            )
+    db.flush()
+
+    # Onboarding task scaffolding per seller.
+    for shop in SHOPS:
+        ensure_tasks(db, shop["id"])
+
     db.commit()
 
     # Normalised kids size taxonomy (idempotent).

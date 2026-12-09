@@ -54,31 +54,33 @@ flowchart LR
 
 ## Phase B — Seller onboarding & workspace  *(FR-SO-*, P0)*
 
+> **Status: backend + onboarding UI implemented** (B1–B5 core). Backend files: `app/models.py` (`SellerProfile`, `PayoutProfile`, `OnboardingTask`), `app/services/onboarding.py`, `app/routers/sellers.py`, migration `c3d4e5f6a7b8`. UI: `apps/seller/src/app/views/OnboardingView.tsx` + shared `client.ts`/`hooks.ts`/`schemas`. Tests: `tests/test_phase_b.py`. Endpoints under `/api/v1/sellers/me/*` (tenant-scoped).
+
 ### B1. Seller profile & business type  *(FR-SO-1)*
-- [ ] `POST/GET/PATCH /sellers` + schemas (`SellerCreate`, `SellerOut`)
-- [ ] Business‑type selector + type‑specific required‑field validation
-- [ ] Seller app onboarding wizard step 1 (`apps/seller`)
+- [x] `GET/PUT /sellers/me` + schemas (`SellerProfileIn/Out`, `SellerMeOut`)
+- [x] Business‑type selector validation (`store | multi_location | brand | combination`) + required fields (name, email)
+- [x] Seller app onboarding wizard step 1 (`apps/seller` — `OnboardingView`, profile + locations + payout + progress)
 
 ### B2. Locations  *(FR-SO-2)*
-- [ ] `SellerLocation` model + CRUD endpoints
-- [ ] Address + IANA timezone validation; fulfillment options
-- [ ] Location selector wired into inventory + POS
+- [x] `SellerLocation` model + CRUD endpoints (`GET/POST/PATCH /sellers/me/locations`)
+- [x] Address + IANA timezone validation; fulfillment options enum
+- [ ] Location selector wired into inventory + POS (Phase D)
 
 ### B3. Payout & tax placeholders  *(FR-SO-3)*
-- [ ] `PayoutProfile` model + syntax validation (bank/GST), verification status (TBD)
+- [x] `PayoutProfile` model + validation (bank/UPI/GSTIN), masked account numbers, verification status
 - [ ] Gate payout‑dependent actions until verification policy defined (TBD)
 
 ### B4. RBAC invite flow  *(FR-SO-4)*
-- [ ] Staff invite endpoint + pending→active flow (extend `staff` router)
-- [ ] Role→permission map + enforcement (reuse Phase A2)
-- [ ] Seller app Staff view: invite + role assignment
+- [~] Staff invite endpoint + pending→active (`staff` router exists; `PATCH /staff/{id}/status`); accept‑invite/token flow still TODO
+- [x] Role→permission map + enforcement (`require_permission`, `ensure_shop_access`)
+- [x] Seller app Staff view: invite + role assignment (pre‑existing `StaffView`)
 
 ### B5. Onboarding progress & sample catalog  *(FR-SO-5, FR-SO-6)*
-- [ ] `OnboardingTask` model + progress endpoint
-- [ ] Gate steps on prerequisites (gates TBD)
-- [ ] Namespaced sample/demo catalog clearly flagged as demo
+- [x] `OnboardingTask` model + progress endpoint (`GET/POST /sellers/me/onboarding[/recompute]`)
+- [x] Gate steps on prerequisites (catalog blocked until business profile exists; gates TBD)
+- [ ] Namespaced sample/demo catalog clearly flagged as demo (Phase C)
 
-**Exit criteria:** a seller can be created, add a location, invite staff, and see onboarding progress; demo data is never mixed with real data.
+**Exit criteria:** a seller can be created, add a location, invite staff, and see onboarding progress; demo data is never mixed with real data. ✅ backend
 
 ---
 

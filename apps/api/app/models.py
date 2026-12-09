@@ -384,3 +384,70 @@ class FeatureFlag(Base, TimestampMixin):
     key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     description: Mapped[str] = mapped_column(String(255), default="")
+
+
+# ---------------------------------------------------------------------------
+# Phase B — seller onboarding & workspace
+# ---------------------------------------------------------------------------
+
+
+class SellerProfile(Base, TimestampMixin):
+    """Business profile for a seller (1:1 with ``Shop`` for the MVP)."""
+
+    __tablename__ = "seller_profiles"
+
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), primary_key=True
+    )
+    business_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    # store | multi_location | brand | combination
+    business_type: Mapped[str] = mapped_column(String(32), default="store")
+    contact_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    contact_phone: Mapped[str] = mapped_column(String(32), default="")
+    legal_entity_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    description: Mapped[str] = mapped_column(String(500), default="")
+    # pending | active | suspended
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    # unverified | verified | tbd
+    payout_status: Mapped[str] = mapped_column(String(16), default="unverified")
+
+    shop: Mapped[Shop] = relationship()
+
+
+class PayoutProfile(Base, TimestampMixin):
+    """Payout & tax placeholders (FR-SO-3). Only masked account numbers stored."""
+
+    __tablename__ = "payout_profiles"
+
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), primary_key=True
+    )
+    # bank | upi
+    method: Mapped[str] = mapped_column(String(16), default="bank")
+    account_name: Mapped[str] = mapped_column(String(160), default="")
+    account_number_masked: Mapped[str] = mapped_column(String(32), default="")
+    ifsc: Mapped[str] = mapped_column(String(16), default="")
+    upi_id: Mapped[str] = mapped_column(String(120), default="")
+    gstin: Mapped[str] = mapped_column(String(20), default="")
+    # unverified | verified | tbd
+    verification_status: Mapped[str] = mapped_column(String(16), default="unverified")
+
+
+class OnboardingTask(Base, TimestampMixin):
+    """Progress/gating tasks for a seller (FR-SO-5)."""
+
+    __tablename__ = "onboarding_tasks"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "key", name="uq_onboarding_shop_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    key: Mapped[str] = mapped_column(String(32), nullable=False)
+    label: Mapped[str] = mapped_column(String(120), default="")
+    # pending | done | blocked
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    blocked_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)

@@ -12,7 +12,11 @@ import type {
   Employee,
   EmployeeStatus,
   LoginInput,
+  PayoutInfo,
   PosSale,
+  SellerLocation,
+  SellerMe,
+  SellerProfile,
   Session,
 } from "@shopkid/schemas";
 import {
@@ -20,6 +24,7 @@ import {
   createCustomer,
   createEmployee,
   createPosSale,
+  createSellerLocation,
   fetchAssistedOrders,
   fetchCrossStoreAvailability,
   fetchCustomerSummary,
@@ -27,11 +32,18 @@ import {
   fetchPosSales,
   fetchProductSummary,
   fetchProducts,
+  fetchSellerMe,
   fetchShops,
   fetchStaff,
   login,
   updateEmployeeStatus,
+  updatePayout,
+  updateSellerLocation,
+  updateSellerProfile,
   type CreatePosSaleInput,
+  type PayoutInput,
+  type SellerLocationInput,
+  type SellerProfileInput,
 } from "./client";
 
 export const queryKeys = {
@@ -45,6 +57,7 @@ export const queryKeys = {
   crossStore: (query: string, shopId: string) => ["cross-store", shopId, query] as const,
   assistedOrders: (shopId: string) => ["assisted-orders", shopId] as const,
   staff: (shopId: string) => ["staff", shopId] as const,
+  sellerMe: ["seller-me"] as const,
   posSales: (shopId: string, from = "", to = "", page = 1, pageSize = 25) =>
     ["pos-sales", shopId, from, to, page, pageSize] as const,
 };
@@ -215,5 +228,59 @@ export function useCreateCustomer(): UseMutationResult<
       queryClient.invalidateQueries({ queryKey: ["customers", customer.shopId] });
       queryClient.invalidateQueries({ queryKey: ["customers-summary", customer.shopId] });
     },
+  });
+}
+
+/* ---------------------- Seller onboarding (Phase B) ---------------------- */
+
+export function useSellerMe() {
+  return useQuery({
+    queryKey: queryKeys.sellerMe,
+    queryFn: fetchSellerMe,
+    staleTime: 10_000,
+  });
+}
+
+export function useUpdateSellerProfile(): UseMutationResult<
+  SellerProfile,
+  Error,
+  SellerProfileInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updateSellerProfile,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sellerMe }),
+  });
+}
+
+export function useCreateSellerLocation(): UseMutationResult<
+  SellerLocation,
+  Error,
+  SellerLocationInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createSellerLocation,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sellerMe }),
+  });
+}
+
+export function useUpdateSellerLocation(): UseMutationResult<
+  SellerLocation,
+  Error,
+  { id: string; input: Partial<SellerLocationInput> & { isActive?: boolean } }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }) => updateSellerLocation(id, input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sellerMe }),
+  });
+}
+
+export function useUpdatePayout(): UseMutationResult<PayoutInfo, Error, PayoutInput> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updatePayout,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sellerMe }),
   });
 }
