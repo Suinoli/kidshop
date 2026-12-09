@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { usePosSales } from "@shopkid/api";
+import { usePosSales, useShops } from "@shopkid/api";
 import { formatINR } from "@shopkid/state";
+import { buildInvoiceText, emailUrl, smsUrl, whatsappUrl } from "../lib/invoice";
 
 type Preset =
   | "today"
@@ -95,6 +96,8 @@ export function SalesView({ shopId }: { shopId: string }) {
   }, [preset, customFrom, customTo]);
 
   const { data, isLoading } = usePosSales(shopId, from, to, page, PAGE_SIZE);
+  const { data: shops } = useShops();
+  const shopName = shops?.find((shop) => shop.id === shopId)?.name ?? "ShopKid";
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
 
@@ -154,6 +157,7 @@ export function SalesView({ shopId }: { shopId: string }) {
                   <th>Items</th>
                   <th>Payment</th>
                   <th className="right">Total</th>
+                  <th>Share</th>
                 </tr>
               </thead>
               <tbody>
@@ -170,11 +174,31 @@ export function SalesView({ shopId }: { shopId: string }) {
                     <td>{sale.itemsCount}</td>
                     <td>{sale.paymentMethod}</td>
                     <td className="strong right">{formatINR(sale.total)}</td>
+                    <td>
+                      <div className="share-links compact">
+                        <a
+                          href={whatsappUrl(buildInvoiceText(sale, shopName))}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          WhatsApp
+                        </a>
+                        <a
+                          href={emailUrl(
+                            buildInvoiceText(sale, shopName),
+                            `Invoice ${sale.reference}`,
+                          )}
+                        >
+                          Email
+                        </a>
+                        <a href={smsUrl(buildInvoiceText(sale, shopName))}>SMS</a>
+                      </div>
+                    </td>
                   </tr>
                 ))}
                 {!rows.length && (
                   <tr>
-                    <td colSpan={6} className="muted center pad">
+                    <td colSpan={7} className="muted center pad">
                       No sales in this period.
                     </td>
                   </tr>

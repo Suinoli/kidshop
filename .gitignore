@@ -14,3 +14,8 @@ __pycache__/
 .env
 .env.local
 .codeant-pr-comments.json
+
+# Local deployment notes / guide (kept out of git)
+DEPLOYMENT.md
+DEPLOYMENT.local.md
+.deploy/

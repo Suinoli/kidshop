@@ -80,15 +80,46 @@ def create_pos_sale(
             )
 
         subtotal = subtotal.quantize(MONEY)
-        discount = min(
-            max(Decimal(str(payload.discount)), Decimal("0")), subtotal
-        ).quantize(MONEY)
+        discount_value = Decimal(
+            str(
+                payload.discount_value
+                if payload.discount_value is not None
+                else payload.discount
+            )
+        )
+        if payload.discount_type == "percentage":
+            discount = (
+                subtotal * min(discount_value, Decimal("100")) / Decimal("100")
+            ).quantize(MONEY)
+        else:
+            discount = min(discount_value, subtotal).quantize(MONEY)
+
         tax = (
             (subtotal - discount)
             * Decimal(str(max(payload.tax_percent, 0)))
             / Decimal("100")
         ).quantize(MONEY)
         total = (subtotal - discount + tax).quantize(MONEY)
+
+        payments: list[dict] = []
+        if payload.payments:
+            for payment in payload.payments:
+                amount = Decimal(str(payment.amount)).quantize(MONEY)
+                if amount <= 0:
+                    raise HTTPException(
+                        status_code=400, detail="Payment amounts must be positive"
+                    )
+                payments.append({"method": payment.method, "amount": float(amount)})
+            paid = sum(Decimal(str(item["amount"])) for item in payments)
+            if abs(paid - total) > MONEY:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Payments ({paid}) must add up to the total ({total})",
+                )
+            payment_method = "Split" if len(payments) > 1 else payments[0]["method"]
+        else:
+            payment_method = payload.payment_method
+            payments = [{"method": payment_method, "amount": float(total)}]
 
         if payload.customer_id is not None:
             customer = db.get(Customer, payload.customer_id)
@@ -117,9 +148,12 @@ def create_pos_sale(
         customer_id=payload.customer_id,
         subtotal=subtotal,
         discount=discount,
+        discount_type=payload.discount_type,
+        discount_value=discount_value,
+        payments=payments,
         tax=tax,
         total=total,
-        payment_method=payload.payment_method,
+        payment_method=payment_method,
         sold_by_employee_id=employee.id,
     )
     db.add(sale)

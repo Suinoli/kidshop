@@ -10,6 +10,9 @@
     "api:serve": "nx serve api",
     "api:seed": "nx seed api",
     "build": "nx run-many -t build -p pos seller",
+    "build:pos": "nx build pos",
+    "build:seller": "nx build seller",
+    "test:api": "nx test api",
     "graph": "nx graph"
   },
   "dependencies": {

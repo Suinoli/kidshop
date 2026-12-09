@@ -196,6 +196,12 @@ export const PosSaleLineSchema = z.object({
 });
 export type PosSaleLine = z.infer<typeof PosSaleLineSchema>;
 
+export const PosSalePaymentSchema = z.object({
+  method: z.string(),
+  amount: z.number(),
+});
+export type PosSalePayment = z.infer<typeof PosSalePaymentSchema>;
+
 export const PosSaleSchema = z.object({
   id: z.string(),
   reference: z.string(),
@@ -204,6 +210,9 @@ export const PosSaleSchema = z.object({
   itemsCount: z.number().int().nonnegative(),
   subtotal: z.number(),
   discount: z.number(),
+  discountType: z.enum(["fixed", "percentage"]).default("fixed"),
+  discountValue: z.number().default(0),
+  payments: z.array(PosSalePaymentSchema).default([]),
   tax: z.number(),
   total: z.number(),
   paymentMethod: z.string(),
