@@ -268,3 +268,119 @@ class ImportBatch(Base, TimestampMixin):
     filename: Mapped[str] = mapped_column(String(255), default="")
     dry_run: Mapped[bool] = mapped_column(Boolean, default=False)
     report: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+# ---------------------------------------------------------------------------
+# Phase A — shared foundation
+# ---------------------------------------------------------------------------
+
+
+class SellerLocation(Base, TimestampMixin):
+    """A physical fulfilment location for a seller.
+
+    For the MVP a ``Shop`` acts as the seller account; locations hang off it so
+    inventory, POS registers and fulfilment can be scoped per location.
+    """
+
+    __tablename__ = "seller_locations"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "name", name="uq_locations_shop_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    address_line1: Mapped[str] = mapped_column(String(255), default="")
+    address_line2: Mapped[str] = mapped_column(String(255), default="")
+    city: Mapped[str] = mapped_column(String(120), default="")
+    state: Mapped[str] = mapped_column(String(120), default="")
+    postal_code: Mapped[str] = mapped_column(String(20), default="")
+    country: Mapped[str] = mapped_column(String(120), default="India")
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata")
+    # e.g. ["pickup", "ship_from_store"]
+    fulfillment_options: Mapped[list] = mapped_column(JSON, default=list)
+    allow_negative_stock: Mapped[bool] = mapped_column(Boolean, default=False)
+    adjustment_approval_threshold: Mapped[int] = mapped_column(Integer, default=10)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    shop: Mapped[Shop] = relationship()
+
+
+class AuditEvent(Base):
+    """Immutable audit trail entry (FR-X-3). Append-only, no updated_at."""
+
+    __tablename__ = "audit_events"
+    __table_args__ = (Index("ix_audit_entity", "entity_type", "entity_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    actor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    before: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    after: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class EventOutbox(Base, TimestampMixin):
+    """Transactional outbox for async, idempotent cross-boundary events (FR-X-4)."""
+
+    __tablename__ = "event_outbox"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    topic: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    # pending | processing | done | failed | dlq
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, unique=True
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class IdempotencyKey(Base, TimestampMixin):
+    """Dedupes client-supplied mutating requests (FR-X-4)."""
+
+    __tablename__ = "idempotency_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    scope: Mapped[str] = mapped_column(String(64), default="")
+    # in_progress | completed | failed
+    status: Mapped[str] = mapped_column(String(16), default="in_progress")
+    response: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class SizeTaxonomy(Base, TimestampMixin):
+    """Normalised kids size system + label→canonical mapping (FR-X-5)."""
+
+    __tablename__ = "size_taxonomy"
+    __table_args__ = (
+        UniqueConstraint("size_system", "label", name="uq_size_system_label"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    size_system: Mapped[str] = mapped_column(String(32), nullable=False)
+    label: Mapped[str] = mapped_column(String(32), nullable=False)
+    canonical_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    age_min_months: Mapped[int] = mapped_column(Integer, default=0)
+    age_max_months: Mapped[int] = mapped_column(Integer, default=0)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class FeatureFlag(Base, TimestampMixin):
+    """Simple feature flags for phased rollout (e.g. external channels)."""
+
+    __tablename__ = "feature_flags"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    description: Mapped[str] = mapped_column(String(255), default="")

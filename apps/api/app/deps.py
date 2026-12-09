@@ -40,3 +40,11 @@ def require_permission(permission: str):
         return employee
 
     return dependency
+
+
+def ensure_shop_access(employee: Employee, shop_id: str) -> None:
+    """Tenant guard (FR-X-1): an employee may only touch its own shop."""
+    if employee.shop_id != shop_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cross-shop access denied"
+        )

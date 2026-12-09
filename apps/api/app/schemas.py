@@ -251,3 +251,50 @@ class ImportBatchOut(BaseModel):
     dry_run: bool
     report: dict
     created_at: datetime
+
+
+# --- Phase A ops schemas ---------------------------------------------------
+
+
+class AuditEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str | None = None
+    actor_id: int | None = None
+    action: str
+    entity_type: str
+    entity_id: str
+    before: dict | None = None
+    after: dict | None = None
+    reason: str | None = None
+    created_at: datetime
+
+
+class EventOutboxOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    topic: str
+    payload: dict
+    status: str
+    attempts: int
+    idempotency_key: str | None = None
+    last_error: str | None = None
+    created_at: datetime
+
+
+class SizeTaxonomyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    size_system: str
+    label: str
+    canonical_code: str
+    age_min_months: int
+    age_max_months: int
+    sort_order: int
+
+
+class FeatureFlagOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    key: str
+    enabled: bool
+    description: str

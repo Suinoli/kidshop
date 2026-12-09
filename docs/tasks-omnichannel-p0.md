@@ -1,0 +1,253 @@
+# Task List — Omnichannel Commerce P0 (Kidone)
+
+> Status: Planning / pre‑implementation
+> Companion: `requirements-omnichannel-p0.md` (requirement IDs `FR-*`)
+> Legend: `[ ]` todo · `[~]` in progress · `[x]` done · **P0** must‑ship · **P1** later · **(TBD)** blocked on a decision
+> Working conventions: Python/FastAPI (`apps/api`), React/Vite (`apps/pos`, `apps/seller`, planned storefront), PostgreSQL (Neon), Alembic migrations, pytest.
+
+## How to use
+- Work phase‑by‑phase; **Phase A gates everything** (shared foundation).
+- Each task lists the requirement(s) it satisfies and the likely module/files.
+- Definition of Done (DoD) at the bottom applies to every task.
+
+---
+
+## Dependency overview
+
+```mermaid
+flowchart LR
+  A[Phase A: Foundation] --> B[Phase B: Seller onboarding]
+  A --> C[Phase C: Catalog]
+  C --> D[Phase D: POS & inventory]
+  D --> E[Phase E: E-commerce & marketplace]
+  D --> F[Phase F: Orders & fulfillment]
+  E --> F
+  F --> G[Phase G: Hardening & QA]
+```
+
+---
+
+## Phase A — Shared foundation (prerequisite for all areas)
+
+> **Status: foundation implemented** (A1/A2/A3 core). Files: `app/models.py` (`SellerLocation`, `AuditEvent`, `EventOutbox`, `IdempotencyKey`, `SizeTaxonomy`, `FeatureFlag`), `app/services/{audit,events,taxonomy}.py`, `app/routers/ops.py`, `app/deps.py` (`ensure_shop_access`), migration `b2c3d4e5f6a7`. Tests: `tests/test_phase_a.py`.
+
+### A1. Multi‑tenancy & identity  *(FR-X-1, FR-X-2)*
+- [x] Audit current `Shop`/`Employee` model; design `SellerAccount` + `SellerLocation` migration path (added `SellerLocation`, gap analysis in requirements §9)
+- [~] Add `seller_id`/`location_id` scoping to all tenant tables and queries (helper + `SellerLocation` done; per‑table FK rollout ongoing)
+- [x] Implement server‑side RBAC dependency (`app/permissions.py`) enforcing role→permission (`require_permission`) + `ensure_shop_access` tenant guard
+- [x] Add tests proving cross‑tenant access is denied (`test_phase_a.py`)
+
+### A2. Audit & events  *(FR-X-3, FR-X-4)*
+- [x] Add `AuditEvent` table + `record_audit()` writer (wired into staff create/status)
+- [x] Add idempotency‑key handling for cross‑boundary writes (`EventOutbox.idempotency_key` dedupe + `IdempotencyKey` table)
+- [x] Stand up outbox (`EventOutbox`) with `process_pending`, retry, and DLQ (`attempts` → `dlq`)
+- [x] Add ops endpoints to inspect audit/events, requeue failed events (`/ops/*`)
+
+### A3. Taxonomy & config  *(FR-X-5)*
+- [x] Normalized size/age taxonomy table + seed (`IN_KIDS`, 14 rows)
+- [x] Location policy config (`allow_negative_stock`, `adjustment_approval_threshold` on `SellerLocation`)
+- [x] Feature flags for external channels (`feature_flags`, seeded disabled)
+
+**Exit criteria:** migrations applied; RBAC + audit enforced; event outbox processes a sample event end‑to‑end. ✅ (unit‑tested + applied to Postgres)
+
+---
+
+## Phase B — Seller onboarding & workspace  *(FR-SO-*, P0)*
+
+### B1. Seller profile & business type  *(FR-SO-1)*
+- [ ] `POST/GET/PATCH /sellers` + schemas (`SellerCreate`, `SellerOut`)
+- [ ] Business‑type selector + type‑specific required‑field validation
+- [ ] Seller app onboarding wizard step 1 (`apps/seller`)
+
+### B2. Locations  *(FR-SO-2)*
+- [ ] `SellerLocation` model + CRUD endpoints
+- [ ] Address + IANA timezone validation; fulfillment options
+- [ ] Location selector wired into inventory + POS
+
+### B3. Payout & tax placeholders  *(FR-SO-3)*
+- [ ] `PayoutProfile` model + syntax validation (bank/GST), verification status (TBD)
+- [ ] Gate payout‑dependent actions until verification policy defined (TBD)
+
+### B4. RBAC invite flow  *(FR-SO-4)*
+- [ ] Staff invite endpoint + pending→active flow (extend `staff` router)
+- [ ] Role→permission map + enforcement (reuse Phase A2)
+- [ ] Seller app Staff view: invite + role assignment
+
+### B5. Onboarding progress & sample catalog  *(FR-SO-5, FR-SO-6)*
+- [ ] `OnboardingTask` model + progress endpoint
+- [ ] Gate steps on prerequisites (gates TBD)
+- [ ] Namespaced sample/demo catalog clearly flagged as demo
+
+**Exit criteria:** a seller can be created, add a location, invite staff, and see onboarding progress; demo data is never mixed with real data.
+
+---
+
+## Phase C — Catalog & product information  *(FR-CAT-*, P0)*
+
+### C1. Product & variant model  *(FR-CAT-1, FR-CAT-6)*
+- [ ] Alembic migration: add `brand`, `color`, `images`, kids attributes, `age_range`, `size_system`, `fit`, `material`, `care`, `occasion`, `season`, `gender_neutral`, `safety_info`
+- [ ] `ProductImage` table + ordering
+- [ ] SKU uniqueness within seller scope (DB constraint + validation)
+
+### C2. Kids‑fashion attributes  *(FR-CAT-2)*
+- [ ] Validation: children's‑apparel categories require age/size
+- [ ] Map seller size labels → normalized taxonomy (Phase A3)
+- [ ] Block publish to channels when required kids attributes missing
+
+### C3. Canonical + per‑channel overrides  *(FR-CAT-3)*
+- [ ] `ChannelListing` table (kidone + placeholder channels) with `status`, `overrides` JSON, `last_synced_at`
+- [ ] Override change tracking + revert‑to‑canonical behavior
+
+### C4. Import/export & validation  *(FR-CAT-4)*
+- [ ] Extend importer (`services/import_products.py`) to validate new fields + emit row/field errors
+- [ ] Downloadable error report (already partially in `ImportReport`)
+- [ ] Add catalog export endpoint
+
+### C5. Moderation & ownership  *(FR-CAT-5)*
+- [ ] Duplicate heuristics (title+brand+size) + missing‑safety flag → pending state
+- [ ] Moderation review actions (approve/reject + reason) + audit
+- [ ] Ensure pending items are excluded from publish/storefront
+- [ ] Admin console moderation view (`planning-03-admin.md`)
+
+**Exit criteria:** create/import products with kids attributes, per‑channel overrides, moderation gating; invalid imports produce downloadable errors.
+
+---
+
+## Phase D — Omnichannel POS & inventory  *(FR-INV-*, FR-POS-*)*
+
+### D1. Inventory ledger  *(FR-INV-1)*
+- [ ] `InventoryLedger` + `StockLevel` tables (event‑sourced; derive on‑hand/available)
+- [ ] Service layer for all mutations: receive, sale, reservation, release, adjust, transfer, damage
+- [ ] Reconcile ledger ↔ `StockLevel`; backfill from existing `ProductVariant.stock`
+
+### D2. Reservations  *(FR-INV-2)*
+- [ ] `Reservation` model with `expires_at`, `origin` (web/pos), `order_ref`
+- [ ] Reserve/release on checkout success/failure/cancel/expiry
+- [ ] Scheduled job to release expired reservations (auditable events)
+
+### D3. Negative‑stock policy  *(FR-INV-3)*
+- [ ] Per‑location policy check before decrement
+- [ ] Block over‑sell (disallowed) or record negative + reconciliation alert (allowed)
+- [ ] Tests for both policy modes
+
+### D4. Counts, transfers, low stock  *(FR-INV-4, FR-INV-5)*
+- [ ] Stock count flow → adjustment events + role/ threshold authorization (TBD)
+- [ ] Transfers with in‑transit state
+- [ ] Low‑stock alerts + replenishment records
+
+### D5. Availability service  *(FR-POS-1)*
+- [ ] `GET /api/v1/availability?location=&variant=` returning on‑hand/reserved/available
+- [ ] Wire POS + storefront + product endpoints to availability (replace raw `stock`)
+
+### D6. POS workflows  *(FR-POS-2)*
+- [ ] Server‑side discount/refund permission enforcement (extend `pos_sales`)
+- [ ] Barcode/SKU lookup with ambiguity handling (`/products/barcode/{barcode}` exists — extend to availability)
+- [ ] POS UI: availability display + permissioned discounts (`apps/pos/BillingView`)
+
+### D7. Offline POS  *(FR-POS-3, TBD)*
+- [ ] Design offline queue + temporary reservations + conflict resolution (TBD)
+- [ ] Local staging + reconnect sync with success/failure logging
+- [ ] Conflict resolution UI (rules TBD)
+
+**Exit criteria:** POS sale decrements ledger; online reservation holds stock; no oversell when disallowed; expiry releases stock; over‑sell blocked or flagged.
+
+---
+
+## Phase E — E‑commerce & marketplace  *(FR-EC-*, P0 Kidone / P1 external)*
+
+### E1. Storefront read APIs  *(FR-EC-1, FR-EC-2)*
+- [ ] Public catalog API: search, category nav, filters (size/age, brand, price, occasion, color, availability)
+- [ ] PDP API: canonical + attribution + per‑variant availability + delivery/returns info
+- [ ] Build storefront app (from `planning-01-storefront.md` prototypes)
+
+### E2. Cart & multi‑seller  *(FR-EC-3)*
+- [ ] `Cart`/`CartItem` with seller attribution
+- [ ] Per‑seller shipping/delivery; block/redirect un‑shippable lines
+- [ ] Cart UI with split‑shipment disclosure
+
+### E3. Checkout & revalidation  *(FR-EC-4, FR-EC-5)*
+- [ ] Revalidate price + inventory immediately before payment
+- [ ] Conflict UI (accept‑update / remove)
+- [ ] `Promotion` model + priority rules + role gating (payment gateway integration TBD)
+
+### E4. Order lifecycle & listing status  *(FR-EC-6, FR-EC-7)*
+- [ ] Create `Order` on checkout; state machine with allowed transitions + audit
+- [ ] Seller per‑listing status surface (draft/published/rejected/error)
+- [ ] Sync SLA placeholder (numeric TBD)
+
+### E5. External channels  *(FR-EC-8, P1, TBD)*
+- [ ] Channel connection framework behind feature flags (Amazon/Flipkart/Myntra)
+- [ ] Listing publish + error/sync status (only after API/partner approval)
+
+**Exit criteria:** shopper can search → PDP → cart → checkout with revalidation → order created; multi‑seller disclosure shown.
+
+---
+
+## Phase F — Order & fulfillment management  *(FR-ORD-*, P0)*
+
+### F1. Unified order view  *(FR-ORD-1)*
+- [ ] `Order`, `SellerOrder` (slice), `OrderLine` models
+- [ ] Seller order list filtered by channel/location/date/status
+
+### F2. Picking/packing  *(FR-ORD-2)*
+- [ ] Pick lists per location; mark picked/packed
+- [ ] Decrement reserved (not on‑hand) on pick per reservation model
+- [ ] Produce shipment record with tracking placeholders
+
+### F3. Shipments & tracking  *(FR-ORD-3)*
+- [ ] Carrier + tracking fields; transition to shipped; surface to shopper
+- [ ] Carrier API ingestion (TBD)
+
+### F4. Cancellations & returns  *(FR-ORD-4)*
+- [ ] Cancel releases reservations / restores availability
+- [ ] Return records with disposition (resellable / non‑resellable) → ledger events
+- [ ] Refund workflow linkage (responsibility TBD per order)
+
+### F5. Multi‑seller routing  *(FR-ORD-5)*
+- [ ] Split checkout into per‑seller slices; unified shopper reference
+- [ ] Consolidated confirmation explaining split shipments + per‑seller delivery/returns
+
+### F6. Event history & sync failures  *(FR-ORD-6)*
+- [ ] `OrderEvent` timeline for all changes
+- [ ] `SyncFailure` queue + ops requeue with reasons (uses Phase A2 bus)
+
+**Exit criteria:** an order can be viewed, picked/packed, shipped with tracking, cancelled/returned with correct inventory effects, and every change is in the event timeline.
+
+---
+
+## Phase G — Hardening, observability & QA
+
+- [ ] Integration tests across POS ↔ inventory ↔ orders (reservation race: POS vs online last unit)
+- [ ] Load/soak test checkout + reservation under peak assumptions (targets TBD)
+- [ ] Metrics/dashboards: integration health, delays, retries, reconciliation, DLQ depth
+- [ ] Security review: tenant isolation, authz on every route, secret handling
+- [ ] Privacy review: child‑data minimization, retention/consent policies
+- [ ] CI: extend `.github/workflows/ci.yml` to run new module tests + frontend builds
+- [ ] Seed/demo script for a full end‑to‑end flow (seller → catalog → stock → order)
+
+---
+
+## Definition of Done (per task)
+- [ ] Code + Alembic migration (if schema) merged
+- [ ] Unit tests cover the acceptance criteria in the requirement
+- [ ] Server‑side authorization + tenant scoping verified
+- [ ] Audit event emitted for state changes
+- [ ] API documented (OpenAPI) and, if UI, wired end‑to‑end
+- [ ] No sample data leaking into real flows
+- [ ] `nx build` (frontends) + `pytest` (api) green
+
+---
+
+## Suggested sequencing (pilot)
+
+| Order | Phase | Why |
+|---|---|---|
+| 1 | A — Foundation | Everything depends on tenancy, RBAC, audit, events |
+| 2 | B — Seller onboarding | Needed to create real sellers + locations |
+| 3 | C — Catalog | Real products with kids attributes + moderation |
+| 4 | D — POS & inventory | Reliable shared stock is the core value |
+| 5 | E — E‑commerce | Sell online on top of trustworthy inventory |
+| 6 | F — Orders & fulfillment | Close the loop from order to delivery/return |
+| 7 | G — Hardening | Reliability before scale; marketing/loyalty later (P1) |
+
+> P1 (later): Seller growth & marketing, loyalty/referrals, cross‑selling/network commerce — tracked in `Omnichannel_Commerce_p0.md` but out of this P0 task list.
