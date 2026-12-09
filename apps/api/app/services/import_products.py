@@ -34,6 +34,7 @@ def import_products(
     shop_id: str,
     filename: str = "",
     dry_run: bool = False,
+    batch_size: int | None = None,
 ) -> ImportReport:
     if db.get(Shop, shop_id) is None:
         raise ValueError(f"Unknown shop: {shop_id}")
@@ -56,8 +57,16 @@ def import_products(
     variants_updated = 0
     skipped = 0
     seen_products: set[str] = set()
+    processed = 0
 
     for index, row in enumerate(rows, start=2):
+        processed += 1
+        # Commit in batches so a remote DB (Neon/Render) is not held in one
+        # long-running transaction with thousands of round-trips.
+        if batch_size and not dry_run and processed % batch_size == 0:
+            db.commit()
+            print(f"  committed {processed}/{len(rows)} rows", flush=True)
+
         name = clean(row.get("Product"))
         if not name:
             skipped += 1
@@ -75,6 +84,8 @@ def import_products(
                 db.add(product)
                 db.flush()
                 existing[name] = product
+                # Brand-new product has no existing variants - skip the SELECT.
+                variants_cache[product.id] = {}
                 products_created += 1
             elif name not in seen_products:
                 products_updated += 1

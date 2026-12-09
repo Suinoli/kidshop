@@ -1,6 +1,11 @@
-const meta = import.meta as ImportMeta & { env?: Record<string, string | undefined> };
+// Read VITE_API_URL. Reference `import.meta.env` literally so Vite can
+// statically inject it at build time — reading it off a `const meta = import.meta`
+// alias leaves `meta.env` undefined at runtime and forces the localhost fallback.
+const env = (
+  import.meta as ImportMeta & { env: Record<string, string | undefined> }
+).env;
 
-export const API_BASE_URL = meta.env?.VITE_API_URL ?? "http://localhost:8000/api/v1";
+export const API_BASE_URL = env.VITE_API_URL ?? "http://localhost:8000/api/v1";
 
 const AUTH_STORAGE_KEY = "shopkid-seller-auth";
 
