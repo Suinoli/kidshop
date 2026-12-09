@@ -79,8 +79,33 @@ class Product(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(24), default="active")
     legacy_product_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
+    # Kids-fashion / catalog attributes (Phase C)
+    brand: Mapped[str] = mapped_column(String(120), default="")
+    color: Mapped[str] = mapped_column(String(64), default="")
+    age_range: Mapped[str] = mapped_column(String(32), default="")
+    size_system: Mapped[str] = mapped_column(String(32), default="")
+    fit: Mapped[str] = mapped_column(String(64), default="")
+    material: Mapped[str] = mapped_column(String(120), default="")
+    care: Mapped[str] = mapped_column(String(255), default="")
+    occasion: Mapped[str] = mapped_column(String(64), default="")
+    season: Mapped[str] = mapped_column(String(32), default="")
+    gender: Mapped[str] = mapped_column(String(16), default="unisex")
+    safety_info: Mapped[str] = mapped_column(String(255), default="")
+    # approved | pending | rejected
+    moderation_state: Mapped[str] = mapped_column(
+        String(16), default="approved", index=True
+    )
+
     shop: Mapped[Shop] = relationship(back_populates="products")
     variants: Mapped[list["ProductVariant"]] = relationship(
+        back_populates="product", cascade="all, delete-orphan"
+    )
+    images: Mapped[list["ProductImage"]] = relationship(
+        back_populates="product",
+        cascade="all, delete-orphan",
+        order_by="ProductImage.position",
+    )
+    channel_listings: Mapped[list["ChannelListing"]] = relationship(
         back_populates="product", cascade="all, delete-orphan"
     )
 
@@ -451,3 +476,66 @@ class OnboardingTask(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(16), default="pending")
     blocked_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# ---------------------------------------------------------------------------
+# Phase C — catalog & product information
+# ---------------------------------------------------------------------------
+
+
+class ProductImage(Base, TimestampMixin):
+    __tablename__ = "product_images"
+    __table_args__ = (
+        UniqueConstraint("product_id", "position", name="uq_product_image_position"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    url: Mapped[str] = mapped_column(String(1024), nullable=False)
+    alt: Mapped[str] = mapped_column(String(255), default="")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+    product: Mapped[Product] = relationship(back_populates="images")
+
+
+class ChannelListing(Base, TimestampMixin):
+    """Canonical product + per-channel overrides (FR-CAT-3)."""
+
+    __tablename__ = "channel_listings"
+    __table_args__ = (
+        UniqueConstraint("product_id", "channel", name="uq_channel_listing"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # kidone | amazon | flipkart | myntra
+    channel: Mapped[str] = mapped_column(String(32), default="kidone")
+    # draft | published | rejected | error
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    overrides: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    product: Mapped[Product] = relationship(back_populates="channel_listings")
+
+
+class ModerationReview(Base):
+    __tablename__ = "moderation_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # approved | rejected
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    reviewer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reason: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

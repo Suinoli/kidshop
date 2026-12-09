@@ -86,32 +86,34 @@ flowchart LR
 
 ## Phase C — Catalog & product information  *(FR-CAT-*, P0)*
 
+> **Status: backend implemented** (C1–C5 core). Files: `app/models.py` (extended `Product`, `ProductImage`, `ChannelListing`, `ModerationReview`), `app/services/catalog.py`, `app/routers/products.py` (create/update), `app/routers/catalog.py` (channels/moderation/export), migration `d4e5f6a7b8c9`. Tests: `tests/test_phase_c.py`. Schema applied to Postgres (12 new product columns + 3 tables).
+
 ### C1. Product & variant model  *(FR-CAT-1, FR-CAT-6)*
-- [ ] Alembic migration: add `brand`, `color`, `images`, kids attributes, `age_range`, `size_system`, `fit`, `material`, `care`, `occasion`, `season`, `gender_neutral`, `safety_info`
-- [ ] `ProductImage` table + ordering
-- [ ] SKU uniqueness within seller scope (DB constraint + validation)
+- [x] Alembic migration: added `brand`, `color`, `age_range`, `size_system`, `fit`, `material`, `care`, `occasion`, `season`, `gender`, `safety_info`, `moderation_state`
+- [x] `ProductImage` table + ordering
+- [x] SKU uniqueness within seller scope (service validation on create/update)
 
 ### C2. Kids‑fashion attributes  *(FR-CAT-2)*
-- [ ] Validation: children's‑apparel categories require age/size
-- [ ] Map seller size labels → normalized taxonomy (Phase A3)
-- [ ] Block publish to channels when required kids attributes missing
+- [x] Validation: publish requires an age range or size (kids attribute)
+- [~] Map seller size labels → normalized taxonomy (taxonomy exists Phase A; product create does not yet normalize labels)
+- [x] Block publish to channels when required kids attributes missing
 
 ### C3. Canonical + per‑channel overrides  *(FR-CAT-3)*
-- [ ] `ChannelListing` table (kidone + placeholder channels) with `status`, `overrides` JSON, `last_synced_at`
-- [ ] Override change tracking + revert‑to‑canonical behavior
+- [x] `ChannelListing` table (kidone + amazon/flipkart/myntra) with `status`, `overrides` JSON, `last_synced_at`
+- [~] Override revert‑to‑canonical via `channel_view` merge (empty overrides ignored); no dedicated revert endpoint/change-history yet
 
 ### C4. Import/export & validation  *(FR-CAT-4)*
 - [ ] Extend importer (`services/import_products.py`) to validate new fields + emit row/field errors
-- [ ] Downloadable error report (already partially in `ImportReport`)
-- [ ] Add catalog export endpoint
+- [~] Downloadable error report (existing `ImportReport` errors/`MAX_ERRORS`) — not yet a downloadable file
+- [x] Catalog export endpoint (`GET /catalog/export`, CSV)
 
 ### C5. Moderation & ownership  *(FR-CAT-5)*
-- [ ] Duplicate heuristics (title+brand+size) + missing‑safety flag → pending state
-- [ ] Moderation review actions (approve/reject + reason) + audit
-- [ ] Ensure pending items are excluded from publish/storefront
+- [x] Duplicate heuristics (name+brand) + missing‑safety flag → `pending` state
+- [x] Moderation review actions (`POST /catalog/products/{id}/moderation`, approve/reject + reason) + audit
+- [x] Pending items blocked from publish (`validate_for_publish` rejects non‑approved)
 - [ ] Admin console moderation view (`planning-03-admin.md`)
 
-**Exit criteria:** create/import products with kids attributes, per‑channel overrides, moderation gating; invalid imports produce downloadable errors.
+**Exit criteria:** create/import products with kids attributes, per‑channel overrides, moderation gating; invalid imports produce downloadable errors. ✅ (create + gating + channels; importer/export-report UI remaining)
 
 ---
 

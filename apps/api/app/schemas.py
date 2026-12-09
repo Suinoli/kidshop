@@ -30,6 +30,13 @@ class ShopOut(BaseModel):
     commission_rate: float
 
 
+class ProductImageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    url: str
+    alt: str = ""
+    position: int = 0
+
+
 class VariantOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -56,6 +63,19 @@ class ProductOut(BaseModel):
     is_online: bool
     is_not_for_sale: bool
     status: str
+    brand: str = ""
+    color: str = ""
+    age_range: str = ""
+    size_system: str = ""
+    fit: str = ""
+    material: str = ""
+    care: str = ""
+    occasion: str = ""
+    season: str = ""
+    gender: str = "unisex"
+    safety_info: str = ""
+    moderation_state: str = "approved"
+    images: list[ProductImageOut] = []
     variants: list[VariantOut] = []
 
 
@@ -440,3 +460,86 @@ class SellerMeOut(BaseModel):
     locations: list[LocationOut] = []
     payout: PayoutOut | None = None
     onboarding: OnboardingOut
+
+
+# --- Phase C catalog schemas -----------------------------------------------
+
+ChannelName = Literal["kidone", "amazon", "flipkart", "myntra"]
+
+
+class VariantInput(BaseModel):
+    size: Annotated[str, StringConstraints(min_length=1, max_length=60)] = "One Size"
+    sku: Annotated[str, StringConstraints(max_length=64)] | None = None
+    barcode: Annotated[str, StringConstraints(max_length=64)] | None = None
+    unit_price: float = 0
+    stock: int = 0
+
+
+class ProductImageInput(BaseModel):
+    url: Annotated[str, StringConstraints(min_length=1, max_length=1024)]
+    alt: Annotated[str, StringConstraints(max_length=255)] = ""
+    position: int = 0
+
+
+class ProductCreate(BaseModel):
+    name: Annotated[
+        str, StringConstraints(min_length=1, max_length=255, strip_whitespace=True)
+    ]
+    category: Annotated[str, StringConstraints(max_length=255)] = ""
+    description: str = ""
+    unit_price: float = 0
+    price_with_tax: float = 0
+    tax_percent: float = 0
+    brand: Annotated[str, StringConstraints(max_length=120)] = ""
+    color: Annotated[str, StringConstraints(max_length=64)] = ""
+    age_range: Annotated[str, StringConstraints(max_length=32)] = ""
+    size_system: Annotated[str, StringConstraints(max_length=32)] = ""
+    fit: Annotated[str, StringConstraints(max_length=64)] = ""
+    material: Annotated[str, StringConstraints(max_length=120)] = ""
+    care: Annotated[str, StringConstraints(max_length=255)] = ""
+    occasion: Annotated[str, StringConstraints(max_length=64)] = ""
+    season: Annotated[str, StringConstraints(max_length=32)] = ""
+    gender: Annotated[str, StringConstraints(max_length=16)] = "unisex"
+    safety_info: Annotated[str, StringConstraints(max_length=255)] = ""
+    variants: list[VariantInput] = []
+    images: list[ProductImageInput] = []
+
+
+class ProductUpdate(BaseModel):
+    name: Annotated[str, StringConstraints(min_length=1, max_length=255)] | None = None
+    category: Annotated[str, StringConstraints(max_length=255)] | None = None
+    description: str | None = None
+    unit_price: float | None = None
+    price_with_tax: float | None = None
+    tax_percent: float | None = None
+    brand: Annotated[str, StringConstraints(max_length=120)] | None = None
+    color: Annotated[str, StringConstraints(max_length=64)] | None = None
+    age_range: Annotated[str, StringConstraints(max_length=32)] | None = None
+    size_system: Annotated[str, StringConstraints(max_length=32)] | None = None
+    fit: Annotated[str, StringConstraints(max_length=64)] | None = None
+    material: Annotated[str, StringConstraints(max_length=120)] | None = None
+    care: Annotated[str, StringConstraints(max_length=255)] | None = None
+    occasion: Annotated[str, StringConstraints(max_length=64)] | None = None
+    season: Annotated[str, StringConstraints(max_length=32)] | None = None
+    gender: Annotated[str, StringConstraints(max_length=16)] | None = None
+    safety_info: Annotated[str, StringConstraints(max_length=255)] | None = None
+    images: list[ProductImageInput] | None = None
+
+
+class ChannelListingIn(BaseModel):
+    status: Literal["draft", "published", "rejected", "error"] | None = None
+    overrides: dict = {}
+
+
+class ChannelListingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    channel: str
+    status: str
+    overrides: dict
+    last_synced_at: datetime | None = None
+    error: str | None = None
+
+
+class ModerationActionIn(BaseModel):
+    decision: Literal["approve", "reject"]
+    reason: Annotated[str, StringConstraints(max_length=255)] = ""
