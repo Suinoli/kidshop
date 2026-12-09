@@ -20,13 +20,19 @@ def seed() -> None:
     print("Demo shops + employees seeded (password: demo1234).")
 
 
-def run_import(kind: str, path: str, shop_id: str, dry_run: bool) -> None:
+def run_import(
+    kind: str, path: str, shop_id: str, dry_run: bool, batch_size: int | None
+) -> None:
     content = Path(path).read_text(encoding="utf-8-sig")
     with SessionLocal() as db:
         if kind == "products":
-            report = import_products(db, content, shop_id, Path(path).name, dry_run)
+            report = import_products(
+                db, content, shop_id, Path(path).name, dry_run, batch_size=batch_size
+            )
         else:
-            report = import_customers(db, content, shop_id, Path(path).name, dry_run)
+            report = import_customers(
+                db, content, shop_id, Path(path).name, dry_run, batch_size=batch_size
+            )
     print(json.dumps(report.model_dump(), indent=2, default=str))
 
 
@@ -42,6 +48,12 @@ def main() -> None:
         p.add_argument("path")
         p.add_argument("--shop", default="s1")
         p.add_argument("--dry-run", action="store_true")
+        p.add_argument(
+            "--batch-size",
+            type=int,
+            default=500,
+            help="Commit every N rows (0 = one transaction). Use ~500 for remote DBs.",
+        )
 
     args = parser.parse_args()
 
@@ -50,9 +62,9 @@ def main() -> None:
     elif args.command == "seed":
         seed()
     elif args.command == "import-products":
-        run_import("products", args.path, args.shop, args.dry_run)
+        run_import("products", args.path, args.shop, args.dry_run, args.batch_size)
     elif args.command == "import-customers":
-        run_import("customers", args.path, args.shop, args.dry_run)
+        run_import("customers", args.path, args.shop, args.dry_run, args.batch_size)
 
 
 if __name__ == "__main__":

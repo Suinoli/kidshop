@@ -39,6 +39,7 @@ def import_customers(
     shop_id: str,
     filename: str = "",
     dry_run: bool = False,
+    batch_size: int | None = None,
 ) -> ImportReport:
     if db.get(Shop, shop_id) is None:
         raise ValueError(f"Unknown shop: {shop_id}")
@@ -59,8 +60,16 @@ def import_customers(
     created = 0
     updated = 0
     skipped = 0
+    processed = 0
 
     for index, row in enumerate(rows, start=2):
+        processed += 1
+        # Commit in batches so a remote DB (Neon/Render) is not held in one
+        # long-running transaction.
+        if batch_size and not dry_run and processed % batch_size == 0:
+            db.commit()
+            print(f"  committed {processed}/{len(rows)} rows", flush=True)
+
         name = clean(row.get("Name"))
         phone = normalize_phone(row.get("Phone"))
 
