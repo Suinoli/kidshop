@@ -9,6 +9,8 @@ from app.db import get_db
 from app.deps import get_current_employee
 from app.models import Customer, Employee, PosSale, PosSaleLine, Product, ProductVariant
 from app.schemas import PosSaleCreate, PosSaleOut, PosSalePage
+from app.services import inventory as inv
+from app.services.inventory import default_location_id
 
 router = APIRouter(prefix="/pos-sales", tags=["pos-sales"])
 
@@ -23,6 +25,7 @@ def create_pos_sale(
 ):
     subtotal = Decimal("0")
     prepared = []
+    location_id = default_location_id(db, employee.shop_id)
 
     try:
         for item in payload.items:
@@ -49,6 +52,9 @@ def create_pos_sale(
                     detail=f"Size {item.size} not found for {product.name}",
                 )
 
+            if location_id is not None:
+                inv.ensure_stock(db, variant.id, location_id)
+
             # Atomic decrement prevents two concurrent sales from overselling.
             result = db.execute(
                 update(ProductVariant)
@@ -62,6 +68,11 @@ def create_pos_sale(
                 raise HTTPException(
                     status_code=409,
                     detail=(f"Insufficient stock for {product.name} ({item.size})"),
+                )
+
+            if location_id is not None:
+                inv.consume_sale(
+                    db, variant.id, location_id, item.qty, actor_id=employee.id
                 )
 
             unit_price = Decimal(product.unit_price)
@@ -141,6 +152,9 @@ def create_pos_sale(
     except HTTPException:
         db.rollback()
         raise
+    except inv.StockError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     sale = PosSale(
         reference="PENDING",

@@ -3,9 +3,11 @@ import { useShops } from "@shopkid/api";
 import { useAuthStore } from "@shopkid/state";
 import { LoginView } from "./views/LoginView";
 import { OverviewView } from "./views/OverviewView";
+import { OnboardingView } from "./views/OnboardingView";
+import { InventoryView } from "./views/InventoryView";
 import { StaffView } from "./views/StaffView";
 
-type View = "overview" | "staff";
+type View = "overview" | "onboarding" | "inventory" | "staff";
 
 const ROLE_LABEL: Record<string, string> = {
   store_admin: "Store admin",
@@ -43,6 +45,8 @@ export default function App() {
   const employee = session.employee;
   const shop = shops?.find((s) => s.id === employee.shopId);
   const canManageStaff = employee.permissions.includes("staff.manage");
+  const canManageSettings = employee.permissions.includes("settings.manage");
+  const canManageInventory = employee.permissions.includes("inventory.manage");
 
   return (
     <div className="shell">
@@ -67,6 +71,18 @@ export default function App() {
           >
             📊 Overview
           </button>
+          <button
+            className={`side-link ${view === "onboarding" ? "active" : ""}`}
+            onClick={() => setView("onboarding")}
+          >
+            🚀 Onboarding
+          </button>
+          <button
+            className={`side-link ${view === "inventory" ? "active" : ""}`}
+            onClick={() => setView("inventory")}
+          >
+            📦 Inventory
+          </button>
           {canManageStaff && (
             <button
               className={`side-link ${view === "staff" ? "active" : ""}`}
@@ -90,6 +106,8 @@ export default function App() {
 
       <main className="content">
         {view === "overview" && <OverviewView employee={employee} shopName={shop?.name ?? ""} />}
+        {view === "onboarding" && <OnboardingView canManage={canManageSettings} />}
+        {view === "inventory" && <InventoryView canManage={canManageInventory} />}
         {view === "staff" && canManageStaff && (
           <StaffView shopId={employee.shopId} canManage />
         )}

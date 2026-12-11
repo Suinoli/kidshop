@@ -12,7 +12,11 @@ import type {
   Employee,
   EmployeeStatus,
   LoginInput,
+  PayoutInfo,
   PosSale,
+  SellerLocation,
+  SellerMe,
+  SellerProfile,
   Session,
 } from "@shopkid/schemas";
 import {
@@ -20,18 +24,36 @@ import {
   createCustomer,
   createEmployee,
   createPosSale,
+  createSellerLocation,
   fetchAssistedOrders,
   fetchCrossStoreAvailability,
   fetchCustomerSummary,
   fetchCustomers,
   fetchPosSales,
+  fetchInventoryLedger,
+  fetchInventoryStock,
+  fetchLowStock,
   fetchProductSummary,
   fetchProducts,
+  fetchSellerMe,
   fetchShops,
   fetchStaff,
   login,
   updateEmployeeStatus,
+  updatePayout,
+  updateSellerLocation,
+  updateSellerProfile,
+  receiveStock,
+  adjustStock,
+  backfillInventory,
+  registerSeller,
   type CreatePosSaleInput,
+  type PayoutInput,
+  type SellerLocationInput,
+  type SellerProfileInput,
+  type ReceiveStockInput,
+  type AdjustStockInput,
+  type RegisterSellerInput,
 } from "./client";
 
 export const queryKeys = {
@@ -45,6 +67,12 @@ export const queryKeys = {
   crossStore: (query: string, shopId: string) => ["cross-store", shopId, query] as const,
   assistedOrders: (shopId: string) => ["assisted-orders", shopId] as const,
   staff: (shopId: string) => ["staff", shopId] as const,
+  sellerMe: ["seller-me"] as const,
+  inventoryStock: (locationId: number | null) =>
+    ["inventory-stock", locationId] as const,
+  inventoryLedger: (locationId: number | null, variantId?: number) =>
+    ["inventory-ledger", locationId, variantId ?? null] as const,
+  lowStock: (locationId: number | null) => ["low-stock", locationId] as const,
   posSales: (shopId: string, from = "", to = "", page = 1, pageSize = 25) =>
     ["pos-sales", shopId, from, to, page, pageSize] as const,
 };
@@ -216,4 +244,124 @@ export function useCreateCustomer(): UseMutationResult<
       queryClient.invalidateQueries({ queryKey: ["customers-summary", customer.shopId] });
     },
   });
+}
+
+/* ---------------------- Seller onboarding (Phase B) ---------------------- */
+
+export function useSellerMe() {
+  return useQuery({
+    queryKey: queryKeys.sellerMe,
+    queryFn: fetchSellerMe,
+    staleTime: 10_000,
+  });
+}
+
+export function useUpdateSellerProfile(): UseMutationResult<
+  SellerProfile,
+  Error,
+  SellerProfileInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updateSellerProfile,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sellerMe }),
+  });
+}
+
+export function useCreateSellerLocation(): UseMutationResult<
+  SellerLocation,
+  Error,
+  SellerLocationInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createSellerLocation,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sellerMe }),
+  });
+}
+
+export function useUpdateSellerLocation(): UseMutationResult<
+  SellerLocation,
+  Error,
+  { id: string; input: Partial<SellerLocationInput> & { isActive?: boolean } }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }) => updateSellerLocation(id, input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sellerMe }),
+  });
+}
+
+export function useUpdatePayout(): UseMutationResult<PayoutInfo, Error, PayoutInput> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updatePayout,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sellerMe }),
+  });
+}
+
+/* ---------------------------- Inventory (Phase D) ---------------------------- */
+
+function invalidateInventory(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ["inventory-stock"] });
+  queryClient.invalidateQueries({ queryKey: ["inventory-ledger"] });
+  queryClient.invalidateQueries({ queryKey: ["low-stock"] });
+  queryClient.invalidateQueries({ queryKey: ["products"] });
+  queryClient.invalidateQueries({ queryKey: ["products-summary"] });
+}
+
+export function useInventoryStock(locationId: number | null) {
+  return useQuery({
+    queryKey: queryKeys.inventoryStock(locationId),
+    queryFn: () => fetchInventoryStock(locationId as number),
+    enabled: locationId != null,
+  });
+}
+
+export function useInventoryLedger(locationId: number | null, variantId?: number) {
+  return useQuery({
+    queryKey: queryKeys.inventoryLedger(locationId, variantId),
+    queryFn: () => fetchInventoryLedger(locationId as number, variantId),
+    enabled: locationId != null,
+  });
+}
+
+export function useLowStock(locationId: number | null) {
+  return useQuery({
+    queryKey: queryKeys.lowStock(locationId),
+    queryFn: () => fetchLowStock(locationId as number),
+    enabled: locationId != null,
+  });
+}
+
+export function useReceiveStock(): UseMutationResult<void, Error, ReceiveStockInput> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: receiveStock,
+    onSuccess: () => invalidateInventory(queryClient),
+  });
+}
+
+export function useAdjustStock(): UseMutationResult<void, Error, AdjustStockInput> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: adjustStock,
+    onSuccess: () => invalidateInventory(queryClient),
+  });
+}
+
+export function useBackfillInventory(): UseMutationResult<number, Error, number> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: backfillInventory,
+    onSuccess: () => invalidateInventory(queryClient),
+  });
+}
+
+export function useRegisterSeller(): UseMutationResult<
+  Session,
+  Error,
+  RegisterSellerInput
+> {
+  return useMutation({ mutationFn: registerSeller });
 }

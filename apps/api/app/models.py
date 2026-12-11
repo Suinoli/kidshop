@@ -79,8 +79,33 @@ class Product(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(24), default="active")
     legacy_product_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
+    # Kids-fashion / catalog attributes (Phase C)
+    brand: Mapped[str] = mapped_column(String(120), default="")
+    color: Mapped[str] = mapped_column(String(64), default="")
+    age_range: Mapped[str] = mapped_column(String(32), default="")
+    size_system: Mapped[str] = mapped_column(String(32), default="")
+    fit: Mapped[str] = mapped_column(String(64), default="")
+    material: Mapped[str] = mapped_column(String(120), default="")
+    care: Mapped[str] = mapped_column(String(255), default="")
+    occasion: Mapped[str] = mapped_column(String(64), default="")
+    season: Mapped[str] = mapped_column(String(32), default="")
+    gender: Mapped[str] = mapped_column(String(16), default="unisex")
+    safety_info: Mapped[str] = mapped_column(String(255), default="")
+    # approved | pending | rejected
+    moderation_state: Mapped[str] = mapped_column(
+        String(16), default="approved", index=True
+    )
+
     shop: Mapped[Shop] = relationship(back_populates="products")
     variants: Mapped[list["ProductVariant"]] = relationship(
+        back_populates="product", cascade="all, delete-orphan"
+    )
+    images: Mapped[list["ProductImage"]] = relationship(
+        back_populates="product",
+        cascade="all, delete-orphan",
+        order_by="ProductImage.position",
+    )
+    channel_listings: Mapped[list["ChannelListing"]] = relationship(
         back_populates="product", cascade="all, delete-orphan"
     )
 
@@ -268,3 +293,345 @@ class ImportBatch(Base, TimestampMixin):
     filename: Mapped[str] = mapped_column(String(255), default="")
     dry_run: Mapped[bool] = mapped_column(Boolean, default=False)
     report: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+# ---------------------------------------------------------------------------
+# Phase A — shared foundation
+# ---------------------------------------------------------------------------
+
+
+class SellerLocation(Base, TimestampMixin):
+    """A physical fulfilment location for a seller.
+
+    For the MVP a ``Shop`` acts as the seller account; locations hang off it so
+    inventory, POS registers and fulfilment can be scoped per location.
+    """
+
+    __tablename__ = "seller_locations"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "name", name="uq_locations_shop_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    address_line1: Mapped[str] = mapped_column(String(255), default="")
+    address_line2: Mapped[str] = mapped_column(String(255), default="")
+    city: Mapped[str] = mapped_column(String(120), default="")
+    state: Mapped[str] = mapped_column(String(120), default="")
+    postal_code: Mapped[str] = mapped_column(String(20), default="")
+    country: Mapped[str] = mapped_column(String(120), default="India")
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata")
+    # e.g. ["pickup", "ship_from_store"]
+    fulfillment_options: Mapped[list] = mapped_column(JSON, default=list)
+    allow_negative_stock: Mapped[bool] = mapped_column(Boolean, default=False)
+    adjustment_approval_threshold: Mapped[int] = mapped_column(Integer, default=10)
+    low_stock_threshold: Mapped[int] = mapped_column(Integer, default=3)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    shop: Mapped[Shop] = relationship()
+
+
+class AuditEvent(Base):
+    """Immutable audit trail entry (FR-X-3). Append-only, no updated_at."""
+
+    __tablename__ = "audit_events"
+    __table_args__ = (Index("ix_audit_entity", "entity_type", "entity_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    actor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    before: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    after: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class EventOutbox(Base, TimestampMixin):
+    """Transactional outbox for async, idempotent cross-boundary events (FR-X-4)."""
+
+    __tablename__ = "event_outbox"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    topic: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    # pending | processing | done | failed | dlq
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, unique=True
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class IdempotencyKey(Base, TimestampMixin):
+    """Dedupes client-supplied mutating requests (FR-X-4)."""
+
+    __tablename__ = "idempotency_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    scope: Mapped[str] = mapped_column(String(64), default="")
+    # in_progress | completed | failed
+    status: Mapped[str] = mapped_column(String(16), default="in_progress")
+    response: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class SizeTaxonomy(Base, TimestampMixin):
+    """Normalised kids size system + label→canonical mapping (FR-X-5)."""
+
+    __tablename__ = "size_taxonomy"
+    __table_args__ = (
+        UniqueConstraint("size_system", "label", name="uq_size_system_label"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    size_system: Mapped[str] = mapped_column(String(32), nullable=False)
+    label: Mapped[str] = mapped_column(String(32), nullable=False)
+    canonical_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    age_min_months: Mapped[int] = mapped_column(Integer, default=0)
+    age_max_months: Mapped[int] = mapped_column(Integer, default=0)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class FeatureFlag(Base, TimestampMixin):
+    """Simple feature flags for phased rollout (e.g. external channels)."""
+
+    __tablename__ = "feature_flags"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    description: Mapped[str] = mapped_column(String(255), default="")
+
+
+# ---------------------------------------------------------------------------
+# Phase B — seller onboarding & workspace
+# ---------------------------------------------------------------------------
+
+
+class SellerProfile(Base, TimestampMixin):
+    """Business profile for a seller (1:1 with ``Shop`` for the MVP)."""
+
+    __tablename__ = "seller_profiles"
+
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), primary_key=True
+    )
+    business_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    # store | multi_location | brand | combination
+    business_type: Mapped[str] = mapped_column(String(32), default="store")
+    contact_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    contact_phone: Mapped[str] = mapped_column(String(32), default="")
+    legal_entity_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    description: Mapped[str] = mapped_column(String(500), default="")
+    # pending | active | suspended
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    # unverified | verified | tbd
+    payout_status: Mapped[str] = mapped_column(String(16), default="unverified")
+
+    shop: Mapped[Shop] = relationship()
+
+
+class PayoutProfile(Base, TimestampMixin):
+    """Payout & tax placeholders (FR-SO-3). Only masked account numbers stored."""
+
+    __tablename__ = "payout_profiles"
+
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), primary_key=True
+    )
+    # bank | upi
+    method: Mapped[str] = mapped_column(String(16), default="bank")
+    account_name: Mapped[str] = mapped_column(String(160), default="")
+    account_number_masked: Mapped[str] = mapped_column(String(32), default="")
+    ifsc: Mapped[str] = mapped_column(String(16), default="")
+    upi_id: Mapped[str] = mapped_column(String(120), default="")
+    gstin: Mapped[str] = mapped_column(String(20), default="")
+    # unverified | verified | tbd
+    verification_status: Mapped[str] = mapped_column(String(16), default="unverified")
+
+
+class OnboardingTask(Base, TimestampMixin):
+    """Progress/gating tasks for a seller (FR-SO-5)."""
+
+    __tablename__ = "onboarding_tasks"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "key", name="uq_onboarding_shop_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    key: Mapped[str] = mapped_column(String(32), nullable=False)
+    label: Mapped[str] = mapped_column(String(120), default="")
+    # pending | done | blocked
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    blocked_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# ---------------------------------------------------------------------------
+# Phase C — catalog & product information
+# ---------------------------------------------------------------------------
+
+
+class ProductImage(Base, TimestampMixin):
+    __tablename__ = "product_images"
+    __table_args__ = (
+        UniqueConstraint("product_id", "position", name="uq_product_image_position"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    url: Mapped[str] = mapped_column(String(1024), nullable=False)
+    alt: Mapped[str] = mapped_column(String(255), default="")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+    product: Mapped[Product] = relationship(back_populates="images")
+
+
+class ChannelListing(Base, TimestampMixin):
+    """Canonical product + per-channel overrides (FR-CAT-3)."""
+
+    __tablename__ = "channel_listings"
+    __table_args__ = (
+        UniqueConstraint("product_id", "channel", name="uq_channel_listing"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # kidone | amazon | flipkart | myntra
+    channel: Mapped[str] = mapped_column(String(32), default="kidone")
+    # draft | published | rejected | error
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    overrides: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    product: Mapped[Product] = relationship(back_populates="channel_listings")
+
+
+class ModerationReview(Base):
+    __tablename__ = "moderation_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # approved | rejected
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    reviewer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reason: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase D — omnichannel POS & inventory
+# ---------------------------------------------------------------------------
+
+
+class StockLevel(Base, TimestampMixin):
+    """Materialised on-hand/reserved per variant per location (derived from ledger)."""
+
+    __tablename__ = "stock_levels"
+    __table_args__ = (
+        UniqueConstraint("variant_id", "location_id", name="uq_stock_variant_location"),
+        Index("ix_stock_level_location", "location_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    variant_id: Mapped[int] = mapped_column(
+        ForeignKey("product_variants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    location_id: Mapped[int] = mapped_column(
+        ForeignKey("seller_locations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    on_hand: Mapped[int] = mapped_column(Integer, default=0)
+    reserved: Mapped[int] = mapped_column(Integer, default=0)
+    damaged: Mapped[int] = mapped_column(Integer, default=0)
+    in_transit: Mapped[int] = mapped_column(Integer, default=0)
+
+    @property
+    def available(self) -> int:
+        return self.on_hand - self.reserved
+
+
+class InventoryLedger(Base):
+    """Append-only inventory events with resulting snapshots (FR-INV-1)."""
+
+    __tablename__ = "inventory_ledger"
+    __table_args__ = (Index("ix_ledger_variant_location", "variant_id", "location_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    variant_id: Mapped[int] = mapped_column(
+        ForeignKey("product_variants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    location_id: Mapped[int] = mapped_column(
+        ForeignKey("seller_locations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # opening | receipt | sale | reservation | release | adjustment | transfer | damage | return
+    event_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    qty_delta: Mapped[int] = mapped_column(Integer, default=0)
+    reserved_delta: Mapped[int] = mapped_column(Integer, default=0)
+    on_hand_after: Mapped[int] = mapped_column(Integer, default=0)
+    reserved_after: Mapped[int] = mapped_column(Integer, default=0)
+    available_after: Mapped[int] = mapped_column(Integer, default=0)
+    reason: Mapped[str] = mapped_column(String(255), default="")
+    actor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ref_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    ref_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Reservation(Base, TimestampMixin):
+    """Temporary hold on available stock (FR-INV-2)."""
+
+    __tablename__ = "reservations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    variant_id: Mapped[int] = mapped_column(
+        ForeignKey("product_variants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    location_id: Mapped[int] = mapped_column(
+        ForeignKey("seller_locations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    # web | pos
+    origin: Mapped[str] = mapped_column(String(8), default="web")
+    # active | released | consumed | expired
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    order_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

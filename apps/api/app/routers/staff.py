@@ -3,10 +3,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.deps import get_current_employee
+from app.deps import ensure_shop_access, get_current_employee
 from app.models import Employee
 from app.permissions import ROLE_PERMISSIONS
 from app.schemas import EmployeeCreate, EmployeeOut
+from app.services.audit import record_audit
+from app.services.events import enqueue_event
 
 router = APIRouter(prefix="/staff", tags=["staff"])
 
@@ -17,8 +19,7 @@ def list_staff(
     db: Session = Depends(get_db),
     employee: Employee = Depends(get_current_employee),
 ):
-    if employee.shop_id != shop_id:
-        raise HTTPException(status_code=403, detail="Cross-shop access denied")
+    ensure_shop_access(employee, shop_id)
     return list(
         db.scalars(
             select(Employee).where(Employee.shop_id == shop_id).order_by(Employee.name)
@@ -51,6 +52,21 @@ def create_employee(
         password_hash=None,
     )
     db.add(record)
+    db.flush()
+    record_audit(
+        db,
+        action="staff.create",
+        entity_type="employee",
+        entity_id=str(record.id),
+        actor_id=employee.id,
+        shop_id=employee.shop_id,
+        after={"email": email, "role": record.role, "status": record.status},
+    )
+    enqueue_event(
+        db,
+        topic="staff.invited",
+        payload={"employee_id": record.id, "email": email, "shop_id": employee.shop_id},
+    )
     db.commit()
     db.refresh(record)
     return record
@@ -68,7 +84,18 @@ def update_status(
     record = db.get(Employee, employee_id)
     if record is None or record.shop_id != employee.shop_id:
         raise HTTPException(status_code=404, detail="Employee not found")
+    before_status = record.status
     record.status = status
+    record_audit(
+        db,
+        action="staff.status_change",
+        entity_type="employee",
+        entity_id=str(record.id),
+        actor_id=employee.id,
+        shop_id=employee.shop_id,
+        before={"status": before_status},
+        after={"status": status},
+    )
     db.commit()
     db.refresh(record)
     return record
