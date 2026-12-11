@@ -604,3 +604,39 @@ select {
     grid-template-columns: 1fr auto;
   }
 }
+
+/* Inventory view */
+.field-inline {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.field-inline > span {
+  white-space: nowrap;
+  margin: 0;
+}
+.inv-forms {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.inv-forms .employee-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.data-table tr.row-selected {
+  background: var(--brand-soft);
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .inv-forms {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useLogin } from "@shopkid/api";
 import { useAuthStore } from "@shopkid/state";
+import { RegisterView } from "./RegisterView";
 
 const DEMO = [
   { email: "admin@s1.shopkid.test", label: "Store admin · S1" },
@@ -13,6 +14,7 @@ export function LoginView() {
   const login = useLogin();
   const [email, setEmail] = useState("admin@s1.shopkid.test");
   const [password, setPassword] = useState("demo1234");
+  const [showRegister, setShowRegister] = useState(false);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,6 +23,10 @@ export function LoginView() {
       { onSuccess: (session) => setSession(session) },
     );
   };
+
+  if (showRegister) {
+    return <RegisterView onBack={() => setShowRegister(false)} />;
+  }
 
   return (
     <div className="login-wrap">
@@ -81,6 +87,14 @@ export function LoginView() {
             </button>
           ))}
         </div>
+
+        <button
+          type="button"
+          className="btn tiny ghost block"
+          onClick={() => setShowRegister(true)}
+        >
+          Create a new seller account →
+        </button>
       </form>
     </div>
   );

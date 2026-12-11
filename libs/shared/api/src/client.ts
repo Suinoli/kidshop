@@ -7,6 +7,9 @@ import {
   LoginInputSchema,
   PosSaleSchema,
   ProductSchema,
+  LedgerEntrySchema,
+  LowStockSchema,
+  StockRowSchema,
   PayoutInfoSchema,
   SellerLocationSchema,
   SellerMeSchema,
@@ -25,6 +28,9 @@ import {
   type Product,
   type BusinessType,
   type FulfillmentOption,
+  type LedgerEntry,
+  type LowStock,
+  type StockRow,
   type PayoutInfo,
   type SellerLocation,
   type SellerMe,
@@ -743,4 +749,194 @@ export async function updatePayout(input: PayoutInput): Promise<PayoutInfo> {
     }),
   });
   return mapPayout(payout);
+}
+
+/* ---------------------------- Inventory (Phase D) ---------------------------- */
+
+interface ApiStockRow {
+  variant_id: number;
+  product_id: number;
+  product_name: string;
+  size: string;
+  sku: string | null;
+  location_id: number;
+  on_hand: number;
+  reserved: number;
+  available: number;
+  damaged: number;
+  in_transit: number;
+  low_stock: boolean;
+}
+
+interface ApiLedgerEntry {
+  id: number;
+  variant_id: number;
+  location_id: number;
+  event_type: string;
+  qty_delta: number;
+  reserved_delta: number;
+  on_hand_after: number;
+  reserved_after: number;
+  available_after: number;
+  reason: string;
+  created_at: string;
+}
+
+interface ApiLowStock {
+  variant_id: number;
+  location_id: number;
+  available: number;
+  threshold: number;
+  product_name: string;
+  size: string;
+}
+
+export async function fetchInventoryStock(locationId: number): Promise<StockRow[]> {
+  const rows = await apiRequest<ApiStockRow[]>(
+    `/inventory/stock?location_id=${locationId}`,
+  );
+  return rows.map((r) =>
+    StockRowSchema.parse({
+      variantId: r.variant_id,
+      productId: r.product_id,
+      productName: r.product_name,
+      size: r.size,
+      sku: r.sku,
+      locationId: r.location_id,
+      onHand: r.on_hand,
+      reserved: r.reserved,
+      available: r.available,
+      damaged: r.damaged,
+      inTransit: r.in_transit,
+      lowStock: r.low_stock,
+    }),
+  );
+}
+
+export async function fetchInventoryLedger(
+  locationId: number,
+  variantId?: number,
+  limit = 100,
+): Promise<LedgerEntry[]> {
+  const params = new URLSearchParams({
+    location_id: String(locationId),
+    limit: String(limit),
+  });
+  if (variantId !== undefined) params.set("variant_id", String(variantId));
+  const rows = await apiRequest<ApiLedgerEntry[]>(
+    `/inventory/ledger?${params.toString()}`,
+  );
+  return rows.map((r) =>
+    LedgerEntrySchema.parse({
+      id: r.id,
+      variantId: r.variant_id,
+      locationId: r.location_id,
+      eventType: r.event_type,
+      qtyDelta: r.qty_delta,
+      reservedDelta: r.reserved_delta,
+      onHandAfter: r.on_hand_after,
+      reservedAfter: r.reserved_after,
+      availableAfter: r.available_after,
+      reason: r.reason,
+      createdAt: r.created_at,
+    }),
+  );
+}
+
+export async function fetchLowStock(locationId: number): Promise<LowStock[]> {
+  const rows = await apiRequest<ApiLowStock[]>(
+    `/inventory/low-stock?location_id=${locationId}`,
+  );
+  return rows.map((r) =>
+    LowStockSchema.parse({
+      variantId: r.variant_id,
+      locationId: r.location_id,
+      available: r.available,
+      threshold: r.threshold,
+      productName: r.product_name,
+      size: r.size,
+    }),
+  );
+}
+
+export interface ReceiveStockInput {
+  variantId: number;
+  locationId: number;
+  qty: number;
+  reason?: string;
+}
+
+export async function receiveStock(input: ReceiveStockInput): Promise<void> {
+  await apiRequest("/inventory/receive", {
+    method: "POST",
+    body: JSON.stringify({
+      variant_id: input.variantId,
+      location_id: input.locationId,
+      qty: input.qty,
+      reason: input.reason ?? "",
+    }),
+  });
+}
+
+export interface AdjustStockInput {
+  variantId: number;
+  locationId: number;
+  newOnHand: number;
+  reason: string;
+}
+
+export async function adjustStock(input: AdjustStockInput): Promise<void> {
+  await apiRequest("/inventory/adjust", {
+    method: "POST",
+    body: JSON.stringify({
+      variant_id: input.variantId,
+      location_id: input.locationId,
+      new_on_hand: input.newOnHand,
+      reason: input.reason,
+    }),
+  });
+}
+
+export async function backfillInventory(locationId: number): Promise<number> {
+  const result = await apiRequest<{ created: number }>("/inventory/backfill", {
+    method: "POST",
+    body: JSON.stringify({ location_id: locationId }),
+  });
+  return result.created;
+}
+
+export interface RegisterSellerInput {
+  businessName: string;
+  businessType: BusinessType;
+  ownerName: string;
+  contactEmail: string;
+  contactPhone?: string;
+  password: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+}
+
+export async function registerSeller(input: RegisterSellerInput): Promise<Session> {
+  const response = await apiRequest<{ token: string; employee: ApiEmployee }>(
+    "/sellers/register",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        business_name: input.businessName,
+        business_type: input.businessType,
+        owner_name: input.ownerName,
+        contact_email: input.contactEmail,
+        contact_phone: input.contactPhone ?? "",
+        password: input.password,
+        city: input.city ?? "",
+        state: input.state ?? "",
+        postal_code: input.postalCode ?? "",
+      }),
+    },
+  );
+  return SessionSchema.parse({
+    token: response.token,
+    employee: mapEmployee(response.employee),
+  });
 }

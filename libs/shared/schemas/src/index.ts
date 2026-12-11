@@ -302,3 +302,48 @@ export const SellerMeSchema = z.object({
 });
 export type SellerMe = z.infer<typeof SellerMeSchema>;
 
+/* ------------------------------------------------------------------ */
+/* Inventory (Phase D)                                                 */
+/* ------------------------------------------------------------------ */
+
+export const StockRowSchema = z.object({
+  variantId: z.number(),
+  productId: z.number(),
+  productName: z.string(),
+  size: z.string(),
+  sku: z.string().nullable().optional(),
+  locationId: z.number(),
+  onHand: z.number(),
+  reserved: z.number(),
+  available: z.number(),
+  damaged: z.number(),
+  inTransit: z.number(),
+  lowStock: z.boolean(),
+});
+export type StockRow = z.infer<typeof StockRowSchema>;
+
+export const LedgerEntrySchema = z.object({
+  id: z.number(),
+  variantId: z.number(),
+  locationId: z.number(),
+  eventType: z.string(),
+  qtyDelta: z.number(),
+  reservedDelta: z.number(),
+  onHandAfter: z.number(),
+  reservedAfter: z.number(),
+  availableAfter: z.number(),
+  reason: z.string(),
+  createdAt: z.string(),
+});
+export type LedgerEntry = z.infer<typeof LedgerEntrySchema>;
+
+export const LowStockSchema = z.object({
+  variantId: z.number(),
+  locationId: z.number(),
+  available: z.number(),
+  threshold: z.number(),
+  productName: z.string().default(""),
+  size: z.string().default(""),
+});
+export type LowStock = z.infer<typeof LowStockSchema>;
+

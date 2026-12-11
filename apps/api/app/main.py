@@ -12,6 +12,7 @@ from app.routers import (
     catalog,
     customers,
     imports,
+    inventory,
     ops,
     pos_sales,
     products,
@@ -60,6 +61,7 @@ app.include_router(pos_sales.router, prefix=api_prefix)
 app.include_router(ops.router, prefix=api_prefix)
 app.include_router(sellers.router, prefix=api_prefix)
 app.include_router(catalog.router, prefix=api_prefix)
+app.include_router(inventory.router, prefix=api_prefix)
 
 
 @app.get("/health")

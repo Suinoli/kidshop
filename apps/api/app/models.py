@@ -328,6 +328,7 @@ class SellerLocation(Base, TimestampMixin):
     fulfillment_options: Mapped[list] = mapped_column(JSON, default=list)
     allow_negative_stock: Mapped[bool] = mapped_column(Boolean, default=False)
     adjustment_approval_threshold: Mapped[int] = mapped_column(Integer, default=10)
+    low_stock_threshold: Mapped[int] = mapped_column(Integer, default=3)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     shop: Mapped[Shop] = relationship()
@@ -538,4 +539,99 @@ class ModerationReview(Base):
     reason: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase D — omnichannel POS & inventory
+# ---------------------------------------------------------------------------
+
+
+class StockLevel(Base, TimestampMixin):
+    """Materialised on-hand/reserved per variant per location (derived from ledger)."""
+
+    __tablename__ = "stock_levels"
+    __table_args__ = (
+        UniqueConstraint("variant_id", "location_id", name="uq_stock_variant_location"),
+        Index("ix_stock_level_location", "location_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    variant_id: Mapped[int] = mapped_column(
+        ForeignKey("product_variants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    location_id: Mapped[int] = mapped_column(
+        ForeignKey("seller_locations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    on_hand: Mapped[int] = mapped_column(Integer, default=0)
+    reserved: Mapped[int] = mapped_column(Integer, default=0)
+    damaged: Mapped[int] = mapped_column(Integer, default=0)
+    in_transit: Mapped[int] = mapped_column(Integer, default=0)
+
+    @property
+    def available(self) -> int:
+        return self.on_hand - self.reserved
+
+
+class InventoryLedger(Base):
+    """Append-only inventory events with resulting snapshots (FR-INV-1)."""
+
+    __tablename__ = "inventory_ledger"
+    __table_args__ = (Index("ix_ledger_variant_location", "variant_id", "location_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    variant_id: Mapped[int] = mapped_column(
+        ForeignKey("product_variants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    location_id: Mapped[int] = mapped_column(
+        ForeignKey("seller_locations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # opening | receipt | sale | reservation | release | adjustment | transfer | damage | return
+    event_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    qty_delta: Mapped[int] = mapped_column(Integer, default=0)
+    reserved_delta: Mapped[int] = mapped_column(Integer, default=0)
+    on_hand_after: Mapped[int] = mapped_column(Integer, default=0)
+    reserved_after: Mapped[int] = mapped_column(Integer, default=0)
+    available_after: Mapped[int] = mapped_column(Integer, default=0)
+    reason: Mapped[str] = mapped_column(String(255), default="")
+    actor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ref_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    ref_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Reservation(Base, TimestampMixin):
+    """Temporary hold on available stock (FR-INV-2)."""
+
+    __tablename__ = "reservations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    variant_id: Mapped[int] = mapped_column(
+        ForeignKey("product_variants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    location_id: Mapped[int] = mapped_column(
+        ForeignKey("seller_locations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    # web | pos
+    origin: Mapped[str] = mapped_column(String(8), default="web")
+    # active | released | consumed | expired
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    order_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )

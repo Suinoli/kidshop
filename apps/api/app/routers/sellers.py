@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import get_current_employee, require_permission
-from app.models import Employee, PayoutProfile, SellerLocation, SellerProfile
+from app.models import Employee, PayoutProfile, SellerLocation, SellerProfile, Shop
+from app.permissions import ROLE_PERMISSIONS
 from app.schemas import (
     LocationIn,
     LocationOut,
@@ -24,7 +25,10 @@ from app.schemas import (
     SellerMeOut,
     SellerProfileIn,
     SellerProfileOut,
+    SellerRegisterIn,
+    TokenOut,
 )
+from app.security import create_access_token, hash_password
 from app.services.audit import record_audit
 from app.services.onboarding import ensure_tasks, onboarding_summary
 
@@ -47,6 +51,75 @@ def _mask_account(number: str) -> str:
     if not digits:
         return ""
     return f"****{digits[-4:]}" if len(digits) > 4 else "****"
+
+
+@router.post("/register", response_model=TokenOut, status_code=201)
+def register_seller(payload: SellerRegisterIn, db: Session = Depends(get_db)):
+    """Create a brand-new seller (shop + profile + default warehouse + owner)."""
+    email = str(payload.contact_email).lower().strip()
+    if db.scalar(select(Employee).where(Employee.email == email)):
+        raise HTTPException(
+            status_code=409, detail="An account with this email already exists"
+        )
+
+    ids = list(db.scalars(select(Shop.id)))
+    numbers = [int(i[1:]) for i in ids if i.startswith("s") and i[1:].isdigit()]
+    shop_id = f"s{(max(numbers) + 1) if numbers else 1}"
+
+    shop = Shop(
+        id=shop_id, name=payload.business_name, area=payload.city, distance_km=0
+    )
+    db.add(shop)
+    db.flush()
+    db.add(
+        SellerProfile(
+            shop_id=shop_id,
+            business_name=payload.business_name,
+            business_type=payload.business_type,
+            contact_email=email,
+            contact_phone=payload.contact_phone,
+            status="active",
+            payout_status="unverified",
+        )
+    )
+    db.add(
+        SellerLocation(
+            shop_id=shop_id,
+            name="Main Warehouse",
+            city=payload.city,
+            state=payload.state,
+            postal_code=payload.postal_code,
+            timezone="Asia/Kolkata",
+            fulfillment_options=["pickup", "ship_from_store"],
+        )
+    )
+    owner = Employee(
+        shop_id=shop_id,
+        name=payload.owner_name,
+        email=email,
+        role="store_admin",
+        permissions=ROLE_PERMISSIONS["store_admin"],
+        status="active",
+        password_hash=hash_password(payload.password),
+    )
+    db.add(owner)
+    db.flush()
+    ensure_tasks(db, shop_id)
+    record_audit(
+        db,
+        action="seller.register",
+        entity_type="seller",
+        entity_id=shop_id,
+        actor_id=owner.id,
+        shop_id=shop_id,
+        after={
+            "business_name": payload.business_name,
+            "business_type": payload.business_type,
+        },
+    )
+    db.commit()
+    db.refresh(owner)
+    return TokenOut(token=create_access_token(owner.id), employee=owner)
 
 
 @router.get("/me", response_model=SellerMeOut)

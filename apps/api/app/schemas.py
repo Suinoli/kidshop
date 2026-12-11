@@ -359,6 +359,22 @@ class SellerProfileOut(BaseModel):
     updated_at: datetime
 
 
+class SellerRegisterIn(BaseModel):
+    business_name: Annotated[
+        str, StringConstraints(min_length=1, max_length=160, strip_whitespace=True)
+    ]
+    business_type: BusinessType = "store"
+    owner_name: Annotated[
+        str, StringConstraints(min_length=2, max_length=160, strip_whitespace=True)
+    ]
+    contact_email: EmailLike
+    contact_phone: Annotated[str, StringConstraints(max_length=32)] = ""
+    password: Annotated[str, StringConstraints(min_length=6, max_length=128)]
+    city: Annotated[str, StringConstraints(max_length=120)] = ""
+    state: Annotated[str, StringConstraints(max_length=120)] = ""
+    postal_code: Annotated[str, StringConstraints(max_length=20)] = ""
+
+
 class LocationIn(BaseModel):
     name: Annotated[
         str, StringConstraints(min_length=1, max_length=160, strip_whitespace=True)
@@ -543,3 +559,117 @@ class ChannelListingOut(BaseModel):
 class ModerationActionIn(BaseModel):
     decision: Literal["approve", "reject"]
     reason: Annotated[str, StringConstraints(max_length=255)] = ""
+
+
+# --- Phase D inventory schemas ---------------------------------------------
+
+
+class StockLevelOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    variant_id: int
+    location_id: int
+    on_hand: int
+    reserved: int
+    available: int
+    damaged: int
+    in_transit: int
+
+
+class StockRowOut(BaseModel):
+    variant_id: int
+    product_id: int
+    product_name: str
+    size: str
+    sku: str | None = None
+    location_id: int
+    on_hand: int
+    reserved: int
+    available: int
+    damaged: int
+    in_transit: int
+    low_stock: bool
+
+
+class AvailabilityOut(BaseModel):
+    variant_id: int
+    location_id: int
+    on_hand: int
+    reserved: int
+    available: int
+
+
+class ReceiveIn(BaseModel):
+    variant_id: int
+    location_id: int
+    qty: int = Field(gt=0)
+    reason: Annotated[str, StringConstraints(max_length=255)] = ""
+
+
+class AdjustIn(BaseModel):
+    variant_id: int
+    location_id: int
+    new_on_hand: int = Field(ge=0)
+    reason: Annotated[str, StringConstraints(min_length=1, max_length=255)]
+
+
+class DamageIn(BaseModel):
+    variant_id: int
+    location_id: int
+    qty: int = Field(gt=0)
+    reason: Annotated[str, StringConstraints(max_length=255)] = ""
+
+
+class TransferIn(BaseModel):
+    variant_id: int
+    from_location_id: int
+    to_location_id: int
+    qty: int = Field(gt=0)
+
+
+class ReserveIn(BaseModel):
+    variant_id: int
+    location_id: int
+    qty: int = Field(gt=0)
+    origin: Literal["web", "pos"] = "web"
+    order_ref: Annotated[str, StringConstraints(max_length=64)] | None = None
+    ttl_minutes: int = Field(default=15, ge=0)
+
+
+class ReservationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    variant_id: int
+    location_id: int
+    qty: int
+    origin: str
+    status: str
+    order_ref: str | None = None
+    expires_at: datetime | None = None
+
+
+class LedgerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    variant_id: int
+    location_id: int
+    event_type: str
+    qty_delta: int
+    reserved_delta: int
+    on_hand_after: int
+    reserved_after: int
+    available_after: int
+    reason: str
+    created_at: datetime
+
+
+class LowStockOut(BaseModel):
+    variant_id: int
+    location_id: int
+    available: int
+    threshold: int
+    product_name: str = ""
+    size: str = ""
+
+
+class BackfillIn(BaseModel):
+    location_id: int
