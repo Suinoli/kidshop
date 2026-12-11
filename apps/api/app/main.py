@@ -5,7 +5,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.db import SessionLocal, engine
-from app.models import Base
 from app.routers import (
     assisted_orders,
     auth,
@@ -20,13 +19,15 @@ from app.routers import (
     shops,
     staff,
 )
+from app.schema_sync import ensure_schema
 from app.seed import seed_database
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if settings.auto_create_tables:
-        Base.metadata.create_all(bind=engine)
+        # create_all + add any columns that were added to the models later.
+        ensure_schema(engine)
     if settings.seed_demo:
         with SessionLocal() as db:
             seed_database(db)
