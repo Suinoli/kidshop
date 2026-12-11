@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -8,6 +8,7 @@ from pydantic import (
     Field,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
 EmailLike = Annotated[
@@ -136,6 +137,11 @@ class CustomerCreate(BaseModel):
     tags: str | None = None
 
 
+class CustomerUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    phone: str | None = None
+
+
 class EmployeeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -191,9 +197,25 @@ class AssistedOrderOut(BaseModel):
 
 
 class PosSaleLineIn(BaseModel):
-    product_id: int
-    size: str
+    # Either a catalogue product (product_id) or a free-text custom item.
+    product_id: int | None = None
+    product_name: str | None = Field(default=None, max_length=255)
+    size: str = Field(default="One Size", max_length=60)
     qty: int = Field(ge=1)
+    unit_price: float | None = Field(default=None, ge=0)
+    discount_type: Literal["fixed", "percentage"] = "fixed"
+    discount_value: float = Field(default=0, ge=0)
+    # Allow selling when stock is insufficient (out-of-stock / oversell).
+    allow_oversell: bool = False
+
+    @model_validator(mode="after")
+    def _validate_custom_item(self):
+        if self.product_id is None:
+            if not (self.product_name or "").strip():
+                raise ValueError("Custom items need a product_name")
+            if self.unit_price is None:
+                raise ValueError("Custom items need a unit_price")
+        return self
 
 
 class PosSalePaymentIn(BaseModel):
@@ -209,18 +231,25 @@ class PosSaleCreate(BaseModel):
     discount_value: float | None = Field(default=None, ge=0)
     tax_percent: float = Field(default=5, ge=0, le=100)
     payments: list[PosSalePaymentIn] = Field(default_factory=list)
+    # Invoice can be created/edit for a past business date.
+    sale_date: date | None = None
+    # Order note; intentionally excluded from the customer-facing invoice.
+    note: str = Field(default="", max_length=2000)
     items: list[PosSaleLineIn] = Field(min_length=1)
 
 
 class PosSaleLineOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
-    product_id: int
+    product_id: int | None
     variant_id: int | None
     product_name: str
     size: str
     qty: int
     unit_price: float
+    discount_type: str = "fixed"
+    discount_value: float = 0
+    discount: float = 0
     line_total: float
 
 
@@ -239,6 +268,8 @@ class PosSaleOut(BaseModel):
     tax: float
     total: float
     payment_method: str
+    sale_date: date | None = None
+    note: str = ""
     created_at: datetime
     items_count: int
     lines: list[PosSaleLineOut] = []

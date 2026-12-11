@@ -188,10 +188,14 @@ export type Session = z.infer<typeof SessionSchema>;
 
 export const PosSaleLineSchema = z.object({
   id: z.string(),
+  productId: z.string().nullable().optional(),
   productName: z.string(),
   size: z.string(),
   qty: z.number().int().nonnegative(),
   unitPrice: z.number().nonnegative(),
+  discountType: z.enum(["fixed", "percentage"]).default("fixed"),
+  discountValue: z.number().nonnegative().default(0),
+  discount: z.number().nonnegative().default(0),
   lineTotal: z.number().nonnegative(),
 });
 export type PosSaleLine = z.infer<typeof PosSaleLineSchema>;
@@ -206,6 +210,7 @@ export const PosSaleSchema = z.object({
   id: z.string(),
   reference: z.string(),
   shopId: z.string(),
+  customerId: z.string().nullable().optional(),
   customerName: z.string().nullable().optional(),
   itemsCount: z.number().int().nonnegative(),
   subtotal: z.number(),
@@ -216,6 +221,8 @@ export const PosSaleSchema = z.object({
   tax: z.number(),
   total: z.number(),
   paymentMethod: z.string(),
+  saleDate: z.string().nullable().optional(),
+  note: z.string().default(""),
   createdAt: z.string(),
   lines: z.array(PosSaleLineSchema).default([]),
 });

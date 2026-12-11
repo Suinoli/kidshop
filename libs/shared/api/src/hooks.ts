@@ -40,6 +40,8 @@ import {
   fetchStaff,
   login,
   updateEmployeeStatus,
+  updatePosSale,
+  updateCustomer,
   updatePayout,
   updateSellerLocation,
   updateSellerProfile,
@@ -242,6 +244,40 @@ export function useCreateCustomer(): UseMutationResult<
     onSuccess: (customer) => {
       queryClient.invalidateQueries({ queryKey: ["customers", customer.shopId] });
       queryClient.invalidateQueries({ queryKey: ["customers-summary", customer.shopId] });
+    },
+  });
+}
+
+export function useUpdateCustomer(): UseMutationResult<
+  Customer,
+  Error,
+  { shopId: string; customerId: string; name?: string; phone?: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, customerId, ...input }) =>
+      updateCustomer(shopId, customerId, input),
+    onSuccess: (customer) => {
+      queryClient.invalidateQueries({ queryKey: ["customers", customer.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["customers-summary", customer.shopId] });
+    },
+  });
+}
+
+export function useUpdatePosSale(): UseMutationResult<
+  PosSale,
+  Error,
+  { saleId: string } & CreatePosSaleInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ saleId, ...input }) => updatePosSale(saleId, input),
+    onSuccess: (sale) => {
+      queryClient.invalidateQueries({ queryKey: ["pos-sales", sale.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["products", sale.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["products-summary", sale.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["customers", sale.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["customers-summary", sale.shopId] });
     },
   });
 }
