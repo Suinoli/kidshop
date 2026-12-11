@@ -34,6 +34,10 @@ export interface CartLine {
   qty: number;
   stock: number;
   shopId: string;
+  /** Free-text item typed at the counter (no catalogue product). */
+  custom?: boolean;
+  discountType: DiscountType;
+  discountValue: number;
 }
 
 export type DiscountType = "fixed" | "percentage";
@@ -47,7 +51,14 @@ interface CartState {
   discountType: DiscountType;
   setShop: (shopId: string) => void;
   addItem: (product: Product, size?: string) => void;
+  addCustomItem: (name: string, price: number, qty?: number) => void;
   setQty: (productId: string, size: string, qty: number) => void;
+  setLineDiscount: (
+    productId: string,
+    size: string,
+    discountType: DiscountType,
+    discountValue: number,
+  ) => void;
   removeLine: (productId: string, size: string) => void;
   setCustomer: (customerId: string | null, customerName?: string | null) => void;
   setDiscount: (discount: number) => void;
@@ -80,14 +91,10 @@ export const useCartStore = create<CartState>((set) => ({
   addItem: (product, size) =>
     set((state) => {
       const chosenSize = size ?? product.sizes[0];
+      // Out-of-stock items are still allowed on the bill; the API records the
+      // line with allowOversell and leaves stock at zero.
       const variantStock =
         product.variants.find((v) => v.size === chosenSize)?.stock ?? product.stock;
-      if (variantStock <= 0) return state;
-
-      const totalForVariant = state.lines
-        .filter((l) => l.productId === product.id && l.size === chosenSize)
-        .reduce((n, l) => n + l.qty, 0);
-      if (totalForVariant >= variantStock) return state;
 
       const existing = state.lines.find(
         (l) => l.productId === product.id && l.size === chosenSize,
@@ -112,6 +119,32 @@ export const useCartStore = create<CartState>((set) => ({
             qty: 1,
             stock: variantStock,
             shopId: product.shopId,
+            discountType: "fixed" as DiscountType,
+            discountValue: 0,
+          },
+        ],
+      };
+    }),
+
+  addCustomItem: (name, price, qty = 1) =>
+    set((state) => {
+      const trimmed = name.trim();
+      if (!trimmed || price < 0) return state;
+      const productId = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      return {
+        lines: [
+          ...state.lines,
+          {
+            productId,
+            name: trimmed,
+            price,
+            size: "Custom",
+            qty: Math.max(1, qty),
+            stock: Math.max(1, qty),
+            shopId: state.shopId ?? "",
+            custom: true,
+            discountType: "fixed" as DiscountType,
+            discountValue: 0,
           },
         ],
       };
@@ -122,10 +155,19 @@ export const useCartStore = create<CartState>((set) => ({
       lines: state.lines
         .map((l) =>
           l.productId === productId && l.size === size
-            ? { ...l, qty: Math.max(0, Math.min(qty, l.stock)) }
+            ? { ...l, qty: Math.max(0, qty) }
             : l,
         )
         .filter((l) => l.qty > 0),
+    })),
+
+  setLineDiscount: (productId, size, discountType, discountValue) =>
+    set((state) => ({
+      lines: state.lines.map((l) =>
+        l.productId === productId && l.size === size
+          ? { ...l, discountType, discountValue: Math.max(0, discountValue) }
+          : l,
+      ),
     })),
 
   removeLine: (productId, size) =>
@@ -147,12 +189,28 @@ export const useCartStore = create<CartState>((set) => ({
     }),
 }));
 
+export function lineDiscountAmount(line: CartLine) {
+  const gross = line.price * line.qty;
+  const requested =
+    line.discountType === "percentage"
+      ? (gross * Math.min(Math.max(0, line.discountValue), 100)) / 100
+      : Math.max(0, line.discountValue);
+  return Math.round(Math.min(requested, gross) * 100) / 100;
+}
+
+export function lineNetTotal(line: CartLine) {
+  return Math.round((line.price * line.qty - lineDiscountAmount(line)) * 100) / 100;
+}
+
 export function cartTotals(
   lines: CartLine[],
   discountValue: number,
   discountType: DiscountType = "fixed",
 ) {
-  const subtotal = lines.reduce((n, l) => n + l.price * l.qty, 0);
+  // Per-line discounts first, then the order-level discount on the net total.
+  const gross = lines.reduce((n, l) => n + l.price * l.qty, 0);
+  const lineDiscount = lines.reduce((n, l) => n + lineDiscountAmount(l), 0);
+  const subtotal = Math.max(0, gross - lineDiscount);
   const raw = Math.max(0, discountValue);
   const requested =
     discountType === "percentage" ? (subtotal * Math.min(raw, 100)) / 100 : raw;
@@ -160,7 +218,9 @@ export function cartTotals(
   const tax = Math.round((subtotal - cappedDiscount) * 0.05 * 100) / 100;
   const total = Math.round((subtotal - cappedDiscount + tax) * 100) / 100;
   return {
-    subtotal,
+    gross: Math.round(gross * 100) / 100,
+    lineDiscount: Math.round(lineDiscount * 100) / 100,
+    subtotal: Math.round(subtotal * 100) / 100,
     discount: cappedDiscount,
     tax,
     total,

@@ -8,7 +8,13 @@ import {
   useShops,
 } from "@shopkid/api";
 import type { PosSale, Product } from "@shopkid/schemas";
-import { cartTotals, formatINR, formatINRExact, useCartStore } from "@shopkid/state";
+import {
+  cartTotals,
+  formatINR,
+  formatINRExact,
+  lineNetTotal,
+  useCartStore,
+} from "@shopkid/state";
 import { buildInvoiceText, emailUrl, smsUrl, whatsappUrl } from "../lib/invoice";
 
 function ProductCard({ product }: { product: Product }) {
@@ -31,19 +37,15 @@ function ProductCard({ product }: { product: Product }) {
           </span>
         </p>
         <div className="product-actions">
-          <select value={size} onChange={(e) => setSize(e.target.value)} disabled={totalOut}>
+          <select value={size} onChange={(e) => setSize(e.target.value)}>
             {product.sizes.map((s) => (
               <option key={s} value={s}>
                 {s} ({stockFor(s)})
               </option>
             ))}
           </select>
-          <button
-            className="btn tiny"
-            disabled={available <= 0}
-            onClick={() => addItem(product, size)}
-          >
-            Add
+          <button className="btn tiny" onClick={() => addItem(product, size)}>
+            Add{available <= 0 ? " (out of stock)" : ""}
           </button>
         </div>
       </div>
@@ -80,9 +82,11 @@ export function BillingView({ shopId }: { shopId: string }) {
   const discount = useCartStore((s) => s.discount);
   const discountType = useCartStore((s) => s.discountType);
   const addItem = useCartStore((s) => s.addItem);
+  const addCustomItem = useCartStore((s) => s.addCustomItem);
   const setCustomer = useCartStore((s) => s.setCustomer);
   const setDiscount = useCartStore((s) => s.setDiscount);
   const setDiscountType = useCartStore((s) => s.setDiscountType);
+  const setLineDiscount = useCartStore((s) => s.setLineDiscount);
   const setQty = useCartStore((s) => s.setQty);
   const removeLine = useCartStore((s) => s.removeLine);
   const clear = useCartStore((s) => s.clear);
@@ -98,6 +102,13 @@ export function BillingView({ shopId }: { shopId: string }) {
   const [addingCustomer, setAddingCustomer] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState("");
   const [customerError, setCustomerError] = useState("");
+  const [showCustomItem, setShowCustomItem] = useState(false);
+  const [customName, setCustomName] = useState("");
+  const [customPrice, setCustomPrice] = useState("");
+  const [customError, setCustomError] = useState("");
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const [saleDate, setSaleDate] = useState(todayIso);
+  const [note, setNote] = useState("");
   const createSale = useCreatePosSale();
   const createCustomerMutation = useCreateCustomer();
   const { data: shops } = useShops();
@@ -123,17 +134,41 @@ export function BillingView({ shopId }: { shopId: string }) {
         product.variants.find((v) => v.barcode === code) ??
         product.variants.find((v) => v.stock > 0) ??
         product.variants[0];
-      if (!variant || variant.stock <= 0) {
-        setScanStatus(`${product.name} is out of stock for this barcode`);
+      if (!variant) {
+        setScanStatus("No variant found for this barcode");
         return;
       }
       addItem(product, variant.size);
-      setScanStatus(`Added ${product.name} · ${variant.size}`);
+      setScanStatus(
+        variant.stock <= 0
+          ? `Added ${product.name} · ${variant.size} (out of stock)`
+          : `Added ${product.name} · ${variant.size}`,
+      );
       setSearch("");
       setPage(1);
     } catch (error) {
       setScanStatus(error instanceof Error ? error.message : "Barcode not found");
+      // Not in the catalogue — offer to add it as a free-text line.
+      setCustomName(search.trim());
+      setShowCustomItem(true);
     }
+  };
+
+  const addCustomLine = () => {
+    const price = Number(customPrice);
+    if (!customName.trim()) {
+      setCustomError("Enter an item name");
+      return;
+    }
+    if (!customPrice.trim() || Number.isNaN(price) || price < 0) {
+      setCustomError("Enter a valid price");
+      return;
+    }
+    addCustomItem(customName, price);
+    setCustomName("");
+    setCustomPrice("");
+    setCustomError("");
+    setShowCustomItem(false);
   };
 
   const createNewCustomer = () => {
@@ -174,14 +209,28 @@ export function BillingView({ shopId }: { shopId: string }) {
           .filter((payment) => payment.amount > 0)
       : [{ method: payMethod, amount: totals.total }];
 
+    const itemsPayload = lines.map((line) => ({
+      productId: line.custom ? undefined : line.productId,
+      productName: line.custom ? line.name : undefined,
+      size: line.size,
+      qty: line.qty,
+      unitPrice: line.price,
+      discountType: line.discountType,
+      discountValue: line.discountValue,
+      allowOversell: !line.custom && line.qty > line.stock,
+    }));
     const snapshot = {
       customerId,
       discount,
       discountType,
+      note,
+      saleDate,
       items: lines.map((line) => ({
         productId: line.productId,
         size: line.size,
         qty: line.qty,
+        discountType: line.discountType,
+        discountValue: line.discountValue,
       })),
     };
     createSale.mutate(
@@ -191,8 +240,10 @@ export function BillingView({ shopId }: { shopId: string }) {
         discountType,
         discountValue: discount,
         taxPercent: 5,
+        saleDate,
+        note,
         payments,
-        items: snapshot.items,
+        items: itemsPayload,
       },
       {
         onSuccess: (sale) => {
@@ -214,10 +265,16 @@ export function BillingView({ shopId }: { shopId: string }) {
               return (
                 line.productId === original.productId &&
                 line.size === original.size &&
-                line.qty === original.qty
+                line.qty === original.qty &&
+                line.discountType === original.discountType &&
+                line.discountValue === original.discountValue
               );
             });
-          if (unchanged) clear();
+          if (unchanged) {
+            clear();
+            setNote("");
+            setSaleDate(todayIso);
+          }
         },
         onError: (error) => setMessage({ kind: "error", text: error.message }),
       },
@@ -229,14 +286,56 @@ export function BillingView({ shopId }: { shopId: string }) {
       <section className="panel catalog-panel">
         <div className="panel-head">
           <h2>Products · {shopId.toUpperCase()}</h2>
-          <input
-            className="search compact"
-            placeholder="Search or scan barcode…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={handleScan}
-          />
+          <div className="panel-head-actions">
+            <input
+              className="search compact"
+              placeholder="Search or scan barcode…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={handleScan}
+            />
+            <button
+              className="btn tiny"
+              type="button"
+              onClick={() => {
+                setShowCustomItem((open) => !open);
+                setCustomError("");
+              }}
+            >
+              + Custom item
+            </button>
+          </div>
         </div>
+        {showCustomItem && (
+          <div className="custom-item-form">
+            <input
+              placeholder="Item name"
+              value={customName}
+              onChange={(e) => setCustomName(e.target.value)}
+            />
+            <input
+              type="number"
+              min={0}
+              placeholder="Price ₹"
+              value={customPrice}
+              onChange={(e) => setCustomPrice(e.target.value)}
+            />
+            <button className="btn tiny primary" type="button" onClick={addCustomLine}>
+              Add
+            </button>
+            <button
+              className="btn tiny"
+              type="button"
+              onClick={() => {
+                setShowCustomItem(false);
+                setCustomError("");
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+        {customError && <p className="notice error">{customError}</p>}
         {scanStatus && (
           <p className={`notice ${scanStatus.startsWith("Added") ? "success" : "error"}`}>
             {scanStatus}
@@ -368,22 +467,59 @@ export function BillingView({ shopId }: { shopId: string }) {
         <div className="cart-lines">
           {!lines.length && <p className="muted pad">No items yet. Add a product to start billing.</p>}
           {lines.map((l) => (
-            <div className="cart-line" key={`${l.productId}-${l.size}`}>
-              <div className="cart-line-main">
-                <p className="strong">{l.name}</p>
-                <p className="muted small">
-                  {l.size} · {formatINR(l.price)}
-                </p>
+            <div className="cart-line-block" key={`${l.productId}-${l.size}`}>
+              <div className="cart-line">
+                <div className="cart-line-main">
+                  <p className="strong">
+                    {l.name}
+                    {l.custom ? " · custom" : ""}
+                  </p>
+                  <p className="muted small">
+                    {l.size} · {formatINR(l.price)}
+                    {!l.custom && l.qty > l.stock ? " · oversell" : ""}
+                  </p>
+                </div>
+                <div className="qty">
+                  <button onClick={() => setQty(l.productId, l.size, l.qty - 1)}>−</button>
+                  <span>{l.qty}</span>
+                  <button onClick={() => setQty(l.productId, l.size, l.qty + 1)}>+</button>
+                </div>
+                <p className="strong">{formatINRExact(lineNetTotal(l))}</p>
+                <button className="link danger" onClick={() => removeLine(l.productId, l.size)}>
+                  ✕
+                </button>
               </div>
-              <div className="qty">
-                <button onClick={() => setQty(l.productId, l.size, l.qty - 1)}>−</button>
-                <span>{l.qty}</span>
-                <button onClick={() => setQty(l.productId, l.size, l.qty + 1)}>+</button>
+              <div className="cart-line-discount">
+                <span className="muted tiny">Item discount</span>
+                <select
+                  value={l.discountType}
+                  onChange={(e) =>
+                    setLineDiscount(
+                      l.productId,
+                      l.size,
+                      e.target.value === "percentage" ? "percentage" : "fixed",
+                      l.discountValue,
+                    )
+                  }
+                >
+                  <option value="fixed">₹</option>
+                  <option value="percentage">%</option>
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  max={l.discountType === "percentage" ? 100 : undefined}
+                  value={l.discountValue}
+                  onChange={(e) =>
+                    setLineDiscount(
+                      l.productId,
+                      l.size,
+                      l.discountType,
+                      Number(e.target.value) || 0,
+                    )
+                  }
+                />
               </div>
-              <p className="strong">{formatINR(l.price * l.qty)}</p>
-              <button className="link danger" onClick={() => removeLine(l.productId, l.size)}>
-                ✕
-              </button>
             </div>
           ))}
         </div>
@@ -391,8 +527,14 @@ export function BillingView({ shopId }: { shopId: string }) {
         <div className="cart-totals">
           <div className="row">
             <span>Subtotal</span>
-            <span>{formatINRExact(totals.subtotal)}</span>
+            <span>{formatINRExact(totals.gross)}</span>
           </div>
+          {totals.lineDiscount > 0 && (
+            <div className="row">
+              <span>Item discounts</span>
+              <span>− {formatINRExact(totals.lineDiscount)}</span>
+            </div>
+          )}
           <div className="row">
             <label className="discount-input">
               Discount
@@ -433,6 +575,26 @@ export function BillingView({ shopId }: { shopId: string }) {
           <p className="muted small">
             {totals.count} item(s) · {customerName ?? "Walk-in"}
           </p>
+        </div>
+        <div className="checkout-meta">
+          <label>
+            <span>Invoice date</span>
+            <input
+              type="date"
+              value={saleDate}
+              max={todayIso}
+              onChange={(e) => setSaleDate(e.target.value || todayIso)}
+            />
+          </label>
+          <label>
+            <span>Note (not on invoice)</span>
+            <textarea
+              rows={2}
+              placeholder="Internal note for this order…"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </label>
         </div>
         <div className="pay-methods">
           {["Cash", "UPI", "Card", "Split"].map((method) => (

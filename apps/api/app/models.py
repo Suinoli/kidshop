@@ -1,9 +1,10 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -170,6 +171,7 @@ class Customer(Base, TimestampMixin):
     )
 
     shop: Mapped[Shop] = relationship(back_populates="customers")
+    # NOTE: keep this class unchanged otherwise; contact edits update name/phone.
 
 
 class Employee(Base, TimestampMixin):
@@ -244,6 +246,10 @@ class PosSale(Base, TimestampMixin):
     tax: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     total: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     payment_method: Mapped[str] = mapped_column(String(24), default="Cash")
+    # Business date of the invoice; may be back-dated. Falls back to created_at.
+    sale_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    # Free-text order note. Deliberately NOT printed on the customer invoice.
+    note: Mapped[str] = mapped_column(Text, default="")
     sold_by_employee_id: Mapped[int | None] = mapped_column(
         ForeignKey("employees.id"), nullable=True
     )
@@ -269,7 +275,10 @@ class PosSaleLine(Base):
     sale_id: Mapped[int] = mapped_column(
         ForeignKey("pos_sales.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False)
+    # NULL product_id marks a free-text / ad-hoc line item added at the counter.
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id"), nullable=True
+    )
     variant_id: Mapped[int | None] = mapped_column(
         ForeignKey("product_variants.id"), nullable=True
     )
@@ -277,7 +286,14 @@ class PosSaleLine(Base):
     size: Mapped[str] = mapped_column(String(60), default="One Size")
     qty: Mapped[int] = mapped_column(Integer, default=1)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    discount_type: Mapped[str] = mapped_column(String(16), default="fixed")
+    discount_value: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=Decimal("0")
+    )
+    discount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     line_total: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    # Portion of qty actually deducted from stock (0 for out-of-stock/custom).
+    stock_qty: Mapped[int] = mapped_column(Integer, default=0)
 
     sale: Mapped[PosSale] = relationship(back_populates="lines")
 

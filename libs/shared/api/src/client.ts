@@ -117,24 +117,40 @@ interface ApiPage<T> {
   offset: number;
 }
 
+export interface CreatePosSaleItem {
+  productId?: string;
+  productName?: string;
+  size: string;
+  qty: number;
+  unitPrice?: number;
+  discountType?: "fixed" | "percentage";
+  discountValue?: number;
+  allowOversell?: boolean;
+}
+
 export interface CreatePosSaleInput {
   customerId?: string;
   paymentMethod: string;
   discountType: "fixed" | "percentage";
   discountValue: number;
   taxPercent?: number;
+  saleDate?: string;
+  note?: string;
   payments: { method: string; amount: number }[];
-  items: { productId: string; size: string; qty: number }[];
+  items: CreatePosSaleItem[];
 }
 
 interface ApiPosSaleLine {
   id: number;
-  product_id: number;
+  product_id: number | null;
   variant_id: number | null;
   product_name: string;
   size: string;
   qty: number;
   unit_price: number;
+  discount_type: string;
+  discount_value: number;
+  discount: number;
   line_total: number;
 }
 
@@ -152,6 +168,8 @@ interface ApiPosSale {
   tax: number;
   total: number;
   payment_method: string;
+  sale_date: string | null;
+  note: string;
   created_at: string;
   items_count: number;
   lines: ApiPosSaleLine[];
@@ -437,6 +455,7 @@ function mapPosSale(sale: ApiPosSale): PosSale {
     id: String(sale.id),
     reference: sale.reference,
     shopId: sale.shop_id,
+    customerId: sale.customer_id === null ? null : String(sale.customer_id),
     customerName: sale.customer_name,
     itemsCount: sale.items_count,
     subtotal: sale.subtotal,
@@ -447,13 +466,19 @@ function mapPosSale(sale: ApiPosSale): PosSale {
     tax: sale.tax,
     total: sale.total,
     paymentMethod: sale.payment_method,
+    saleDate: sale.sale_date,
+    note: sale.note ?? "",
     createdAt: sale.created_at,
     lines: (sale.lines ?? []).map((line) => ({
       id: String(line.id),
+      productId: line.product_id === null ? null : String(line.product_id),
       productName: line.product_name,
       size: line.size,
       qty: line.qty,
       unitPrice: line.unit_price,
+      discountType: line.discount_type === "percentage" ? "percentage" : "fixed",
+      discountValue: line.discount_value,
+      discount: line.discount,
       lineTotal: line.line_total,
     })),
   });
@@ -500,27 +525,61 @@ export async function fetchPosSales(
   return { ...response, items: response.items.map(mapPosSale) };
 }
 
+function posSaleBody(input: CreatePosSaleInput) {
+  return {
+    customer_id: input.customerId ? Number(input.customerId) : undefined,
+    payment_method: input.paymentMethod,
+    discount_type: input.discountType,
+    discount_value: input.discountValue,
+    sale_date: input.saleDate,
+    note: input.note ?? "",
+    payments: input.payments.map((payment) => ({
+      method: payment.method,
+      amount: payment.amount,
+    })),
+    tax_percent: input.taxPercent ?? 5,
+    items: input.items.map((item) => ({
+      product_id: item.productId ? Number(item.productId) : undefined,
+      product_name: item.productName,
+      size: item.size,
+      qty: item.qty,
+      unit_price: item.unitPrice,
+      discount_type: item.discountType ?? "fixed",
+      discount_value: item.discountValue ?? 0,
+      allow_oversell: item.allowOversell ?? false,
+    })),
+  };
+}
+
 export async function createPosSale(input: CreatePosSaleInput): Promise<PosSale> {
   const sale = await apiRequest<ApiPosSale>("/pos-sales", {
     method: "POST",
-    body: JSON.stringify({
-      customer_id: input.customerId ? Number(input.customerId) : undefined,
-      payment_method: input.paymentMethod,
-      discount_type: input.discountType,
-      discount_value: input.discountValue,
-      payments: input.payments.map((payment) => ({
-        method: payment.method,
-        amount: payment.amount,
-      })),
-      tax_percent: input.taxPercent ?? 5,
-      items: input.items.map((item) => ({
-        product_id: Number(item.productId),
-        size: item.size,
-        qty: item.qty,
-      })),
-    }),
+    body: JSON.stringify(posSaleBody(input)),
   });
   return mapPosSale(sale);
+}
+
+export async function updatePosSale(
+  saleId: string,
+  input: CreatePosSaleInput,
+): Promise<PosSale> {
+  const sale = await apiRequest<ApiPosSale>(`/pos-sales/${saleId}`, {
+    method: "PUT",
+    body: JSON.stringify(posSaleBody(input)),
+  });
+  return mapPosSale(sale);
+}
+
+export async function updateCustomer(
+  shopId: string,
+  customerId: string,
+  input: { name?: string; phone?: string },
+): Promise<Customer> {
+  const customer = await apiRequest<ApiCustomer>(
+    `/customers/${customerId}?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "PATCH", body: JSON.stringify(input) },
+  );
+  return mapCustomer(customer);
 }
 
 /* ---------------------- Seller onboarding (Phase B) ---------------------- */

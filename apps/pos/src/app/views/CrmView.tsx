@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { useCustomerSummary, useCustomers } from "@shopkid/api";
+import { useCustomerSummary, useCustomers, useUpdateCustomer } from "@shopkid/api";
 import type { Customer } from "@shopkid/schemas";
 import { formatINR } from "@shopkid/state";
 import {
@@ -35,6 +35,11 @@ export function CrmView({ shopId }: { shopId: string }) {
   const { data: summary } = useCustomerSummary(shopId);
   const [sorting, setSorting] = useState<SortingState>([{ id: "lastVisit", desc: true }]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [draftName, setDraftName] = useState("");
+  const [draftPhone, setDraftPhone] = useState("");
+  const [editError, setEditError] = useState("");
+  const updateCustomer = useUpdateCustomer();
 
   const rows = customerPage?.items ?? [];
   const listTotal = customerPage?.total ?? 0;
@@ -89,6 +94,42 @@ export function CrmView({ shopId }: { shopId: string }) {
   });
 
   const selected = rows.find((c) => c.id === selectedId) ?? null;
+
+  useEffect(() => {
+    setEditing(false);
+    setEditError("");
+  }, [selectedId]);
+
+  const startEditing = () => {
+    if (!selected) return;
+    setDraftName(selected.name);
+    setDraftPhone(selected.mobile);
+    setEditError("");
+    setEditing(true);
+  };
+
+  const saveContact = () => {
+    if (!selected) return;
+    if (!draftName.trim()) {
+      setEditError("Name cannot be empty");
+      return;
+    }
+    updateCustomer.mutate(
+      {
+        shopId,
+        customerId: selected.id,
+        name: draftName.trim(),
+        phone: draftPhone.trim(),
+      },
+      {
+        onSuccess: () => {
+          setEditing(false);
+          setEditError("");
+        },
+        onError: (error) => setEditError(error.message),
+      },
+    );
+  };
 
   return (
     <div className="crm-grid">
@@ -194,8 +235,52 @@ export function CrmView({ shopId }: { shopId: string }) {
           <>
             <div className="panel-head">
               <h2>{selected.name}</h2>
-              <span className="muted tiny">{selected.mobile}</span>
+              {!editing ? (
+                <button className="btn tiny" type="button" onClick={startEditing}>
+                  Edit contact
+                </button>
+              ) : (
+                <span className="muted tiny">Editing contact</span>
+              )}
             </div>
+            {editing ? (
+              <div className="contact-edit">
+                <label>
+                  <span>Name</span>
+                  <input
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>Phone</span>
+                  <input
+                    value={draftPhone}
+                    onChange={(e) => setDraftPhone(e.target.value)}
+                  />
+                </label>
+                {editError && <p className="notice error">{editError}</p>}
+                <div className="row-actions">
+                  <button
+                    className="btn tiny primary"
+                    type="button"
+                    onClick={saveContact}
+                    disabled={updateCustomer.isPending}
+                  >
+                    {updateCustomer.isPending ? "Saving…" : "Save"}
+                  </button>
+                  <button
+                    className="btn tiny"
+                    type="button"
+                    onClick={() => setEditing(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="muted tiny">📞 {selected.mobile}</p>
+            )}
             <div className="detail-stats">
               <div>
                 <p className="stat-value">{selected.visits}</p>

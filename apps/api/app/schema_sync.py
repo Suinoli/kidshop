@@ -88,31 +88,45 @@ def ensure_schema(engine: Engine) -> None:
                 # Freshly created by create_all() above with the full schema.
                 continue
 
-            existing_columns = {
-                col["name"] for col in inspector.get_columns(table.name)
-            }
+            db_columns = {col["name"]: col for col in inspector.get_columns(table.name)}
 
             for column in table.columns:
-                if column.name in existing_columns:
-                    continue
-
-                ddl = (
-                    f"ALTER TABLE {preparer.format_table(table)} "
-                    f"ADD COLUMN {preparer.format_column(column)} "
-                    f"{column.type.compile(dialect=dialect)}"
-                )
-                default = _default_sql(column, dialect.name)
-                if default is not None:
-                    if column.nullable:
-                        ddl += f" DEFAULT {default}"
-                    else:
-                        ddl += f" NOT NULL DEFAULT {default}"
-                log.warning(
-                    "schema_sync: adding missing column %s.%s",
-                    table.name,
-                    column.name,
-                )
-                conn.execute(text(ddl))
+                if column.name not in db_columns:
+                    ddl = (
+                        f"ALTER TABLE {preparer.format_table(table)} "
+                        f"ADD COLUMN {preparer.format_column(column)} "
+                        f"{column.type.compile(dialect=dialect)}"
+                    )
+                    default = _default_sql(column, dialect.name)
+                    if default is not None:
+                        if column.nullable:
+                            ddl += f" DEFAULT {default}"
+                        else:
+                            ddl += f" NOT NULL DEFAULT {default}"
+                    log.warning(
+                        "schema_sync: adding missing column %s.%s",
+                        table.name,
+                        column.name,
+                    )
+                    conn.execute(text(ddl))
+                elif column.nullable and not db_columns[column.name].get(
+                    "nullable", True
+                ):
+                    # Existing column became optional in the models (e.g.
+                    # pos_sale_lines.product_id for custom line items).
+                    if dialect.name.startswith("postgresql"):
+                        log.warning(
+                            "schema_sync: dropping NOT NULL on %s.%s",
+                            table.name,
+                            column.name,
+                        )
+                        conn.execute(
+                            text(
+                                f"ALTER TABLE {preparer.format_table(table)} "
+                                f"ALTER COLUMN {preparer.format_column(column)} "
+                                "DROP NOT NULL"
+                            )
+                        )
 
             # Recreate indexes that exist on the model but not in the database
             # (e.g. an indexed column added after the table was first created).
