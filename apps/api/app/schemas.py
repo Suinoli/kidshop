@@ -1,7 +1,14 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 EmailLike = Annotated[
     str,
@@ -21,6 +28,13 @@ class ShopOut(BaseModel):
     area: str
     distance_km: float
     commission_rate: float
+
+
+class ProductImageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    url: str
+    alt: str = ""
+    position: int = 0
 
 
 class VariantOut(BaseModel):
@@ -49,6 +63,19 @@ class ProductOut(BaseModel):
     is_online: bool
     is_not_for_sale: bool
     status: str
+    brand: str = ""
+    color: str = ""
+    age_range: str = ""
+    size_system: str = ""
+    fit: str = ""
+    material: str = ""
+    care: str = ""
+    occasion: str = ""
+    season: str = ""
+    gender: str = "unisex"
+    safety_info: str = ""
+    moderation_state: str = "approved"
+    images: list[ProductImageOut] = []
     variants: list[VariantOut] = []
 
 
@@ -251,3 +278,398 @@ class ImportBatchOut(BaseModel):
     dry_run: bool
     report: dict
     created_at: datetime
+
+
+# --- Phase A ops schemas ---------------------------------------------------
+
+
+class AuditEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str | None = None
+    actor_id: int | None = None
+    action: str
+    entity_type: str
+    entity_id: str
+    before: dict | None = None
+    after: dict | None = None
+    reason: str | None = None
+    created_at: datetime
+
+
+class EventOutboxOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    topic: str
+    payload: dict
+    status: str
+    attempts: int
+    idempotency_key: str | None = None
+    last_error: str | None = None
+    created_at: datetime
+
+
+class SizeTaxonomyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    size_system: str
+    label: str
+    canonical_code: str
+    age_min_months: int
+    age_max_months: int
+    sort_order: int
+
+
+class FeatureFlagOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    key: str
+    enabled: bool
+    description: str
+
+
+# --- Phase B seller onboarding schemas -------------------------------------
+
+BusinessType = Literal["store", "multi_location", "brand", "combination"]
+FulfillmentOption = Literal["pickup", "ship_from_store"]
+
+
+class SellerProfileIn(BaseModel):
+    business_name: Annotated[
+        str, StringConstraints(min_length=1, max_length=160, strip_whitespace=True)
+    ]
+    business_type: BusinessType = "store"
+    contact_email: EmailLike
+    contact_phone: Annotated[str, StringConstraints(max_length=32)] = ""
+    legal_entity_id: Annotated[str, StringConstraints(max_length=64)] | None = None
+    description: Annotated[str, StringConstraints(max_length=500)] = ""
+
+
+class SellerProfileOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    shop_id: str
+    business_name: str
+    business_type: str
+    contact_email: str
+    contact_phone: str
+    legal_entity_id: str | None = None
+    description: str
+    status: str
+    payout_status: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class SellerRegisterIn(BaseModel):
+    business_name: Annotated[
+        str, StringConstraints(min_length=1, max_length=160, strip_whitespace=True)
+    ]
+    business_type: BusinessType = "store"
+    owner_name: Annotated[
+        str, StringConstraints(min_length=2, max_length=160, strip_whitespace=True)
+    ]
+    contact_email: EmailLike
+    contact_phone: Annotated[str, StringConstraints(max_length=32)] = ""
+    password: Annotated[str, StringConstraints(min_length=6, max_length=128)]
+    city: Annotated[str, StringConstraints(max_length=120)] = ""
+    state: Annotated[str, StringConstraints(max_length=120)] = ""
+    postal_code: Annotated[str, StringConstraints(max_length=20)] = ""
+
+
+class LocationIn(BaseModel):
+    name: Annotated[
+        str, StringConstraints(min_length=1, max_length=160, strip_whitespace=True)
+    ]
+    address_line1: Annotated[str, StringConstraints(max_length=255)] = ""
+    address_line2: Annotated[str, StringConstraints(max_length=255)] = ""
+    city: Annotated[str, StringConstraints(min_length=1, max_length=120)] = ""
+    state: Annotated[str, StringConstraints(max_length=120)] = ""
+    postal_code: Annotated[str, StringConstraints(min_length=1, max_length=20)] = ""
+    country: Annotated[str, StringConstraints(max_length=120)] = "India"
+    timezone: str = "Asia/Kolkata"
+    fulfillment_options: list[FulfillmentOption] = ["pickup", "ship_from_store"]
+    allow_negative_stock: bool = False
+    adjustment_approval_threshold: int = Field(default=10, ge=0)
+
+    @field_validator("timezone")
+    @classmethod
+    def _valid_iana_timezone(cls, value: str) -> str:
+        from zoneinfo import ZoneInfo
+
+        try:
+            ZoneInfo(value)
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(f"Invalid IANA timezone: {value}") from exc
+        return value
+
+
+class LocationUpdate(BaseModel):
+    name: Annotated[str, StringConstraints(min_length=1, max_length=160)] | None = None
+    address_line1: Annotated[str, StringConstraints(max_length=255)] | None = None
+    address_line2: Annotated[str, StringConstraints(max_length=255)] | None = None
+    city: Annotated[str, StringConstraints(max_length=120)] | None = None
+    state: Annotated[str, StringConstraints(max_length=120)] | None = None
+    postal_code: Annotated[str, StringConstraints(max_length=20)] | None = None
+    country: Annotated[str, StringConstraints(max_length=120)] | None = None
+    timezone: str | None = None
+    fulfillment_options: list[FulfillmentOption] | None = None
+    allow_negative_stock: bool | None = None
+    adjustment_approval_threshold: int | None = Field(default=None, ge=0)
+    is_active: bool | None = None
+
+
+class LocationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    name: str
+    address_line1: str
+    address_line2: str
+    city: str
+    state: str
+    postal_code: str
+    country: str
+    timezone: str
+    fulfillment_options: list[str]
+    allow_negative_stock: bool
+    adjustment_approval_threshold: int
+    is_active: bool
+
+
+class PayoutIn(BaseModel):
+    method: Literal["bank", "upi"] = "bank"
+    account_name: Annotated[str, StringConstraints(max_length=160)] = ""
+    account_number: Annotated[str, StringConstraints(max_length=34)] = ""
+    ifsc: Annotated[str, StringConstraints(max_length=16)] = ""
+    upi_id: Annotated[str, StringConstraints(max_length=120)] = ""
+    gstin: Annotated[str, StringConstraints(max_length=20)] = ""
+
+
+class PayoutOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    method: str
+    account_name: str
+    account_number_masked: str
+    ifsc: str
+    upi_id: str
+    gstin: str
+    verification_status: str
+
+
+class OnboardingTaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    key: str
+    label: str
+    status: str
+    blocked_reason: str | None = None
+    sort_order: int
+
+
+class OnboardingOut(BaseModel):
+    tasks: list[OnboardingTaskOut]
+    completed: int
+    total: int
+    percent: int
+
+
+class SellerMeOut(BaseModel):
+    profile: SellerProfileOut | None = None
+    locations: list[LocationOut] = []
+    payout: PayoutOut | None = None
+    onboarding: OnboardingOut
+
+
+# --- Phase C catalog schemas -----------------------------------------------
+
+ChannelName = Literal["kidone", "amazon", "flipkart", "myntra"]
+
+
+class VariantInput(BaseModel):
+    size: Annotated[str, StringConstraints(min_length=1, max_length=60)] = "One Size"
+    sku: Annotated[str, StringConstraints(max_length=64)] | None = None
+    barcode: Annotated[str, StringConstraints(max_length=64)] | None = None
+    unit_price: float = 0
+    stock: int = 0
+
+
+class ProductImageInput(BaseModel):
+    url: Annotated[str, StringConstraints(min_length=1, max_length=1024)]
+    alt: Annotated[str, StringConstraints(max_length=255)] = ""
+    position: int = 0
+
+
+class ProductCreate(BaseModel):
+    name: Annotated[
+        str, StringConstraints(min_length=1, max_length=255, strip_whitespace=True)
+    ]
+    category: Annotated[str, StringConstraints(max_length=255)] = ""
+    description: str = ""
+    unit_price: float = 0
+    price_with_tax: float = 0
+    tax_percent: float = 0
+    brand: Annotated[str, StringConstraints(max_length=120)] = ""
+    color: Annotated[str, StringConstraints(max_length=64)] = ""
+    age_range: Annotated[str, StringConstraints(max_length=32)] = ""
+    size_system: Annotated[str, StringConstraints(max_length=32)] = ""
+    fit: Annotated[str, StringConstraints(max_length=64)] = ""
+    material: Annotated[str, StringConstraints(max_length=120)] = ""
+    care: Annotated[str, StringConstraints(max_length=255)] = ""
+    occasion: Annotated[str, StringConstraints(max_length=64)] = ""
+    season: Annotated[str, StringConstraints(max_length=32)] = ""
+    gender: Annotated[str, StringConstraints(max_length=16)] = "unisex"
+    safety_info: Annotated[str, StringConstraints(max_length=255)] = ""
+    variants: list[VariantInput] = []
+    images: list[ProductImageInput] = []
+
+
+class ProductUpdate(BaseModel):
+    name: Annotated[str, StringConstraints(min_length=1, max_length=255)] | None = None
+    category: Annotated[str, StringConstraints(max_length=255)] | None = None
+    description: str | None = None
+    unit_price: float | None = None
+    price_with_tax: float | None = None
+    tax_percent: float | None = None
+    brand: Annotated[str, StringConstraints(max_length=120)] | None = None
+    color: Annotated[str, StringConstraints(max_length=64)] | None = None
+    age_range: Annotated[str, StringConstraints(max_length=32)] | None = None
+    size_system: Annotated[str, StringConstraints(max_length=32)] | None = None
+    fit: Annotated[str, StringConstraints(max_length=64)] | None = None
+    material: Annotated[str, StringConstraints(max_length=120)] | None = None
+    care: Annotated[str, StringConstraints(max_length=255)] | None = None
+    occasion: Annotated[str, StringConstraints(max_length=64)] | None = None
+    season: Annotated[str, StringConstraints(max_length=32)] | None = None
+    gender: Annotated[str, StringConstraints(max_length=16)] | None = None
+    safety_info: Annotated[str, StringConstraints(max_length=255)] | None = None
+    images: list[ProductImageInput] | None = None
+
+
+class ChannelListingIn(BaseModel):
+    status: Literal["draft", "published", "rejected", "error"] | None = None
+    overrides: dict = {}
+
+
+class ChannelListingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    channel: str
+    status: str
+    overrides: dict
+    last_synced_at: datetime | None = None
+    error: str | None = None
+
+
+class ModerationActionIn(BaseModel):
+    decision: Literal["approve", "reject"]
+    reason: Annotated[str, StringConstraints(max_length=255)] = ""
+
+
+# --- Phase D inventory schemas ---------------------------------------------
+
+
+class StockLevelOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    variant_id: int
+    location_id: int
+    on_hand: int
+    reserved: int
+    available: int
+    damaged: int
+    in_transit: int
+
+
+class StockRowOut(BaseModel):
+    variant_id: int
+    product_id: int
+    product_name: str
+    size: str
+    sku: str | None = None
+    location_id: int
+    on_hand: int
+    reserved: int
+    available: int
+    damaged: int
+    in_transit: int
+    low_stock: bool
+
+
+class AvailabilityOut(BaseModel):
+    variant_id: int
+    location_id: int
+    on_hand: int
+    reserved: int
+    available: int
+
+
+class ReceiveIn(BaseModel):
+    variant_id: int
+    location_id: int
+    qty: int = Field(gt=0)
+    reason: Annotated[str, StringConstraints(max_length=255)] = ""
+
+
+class AdjustIn(BaseModel):
+    variant_id: int
+    location_id: int
+    new_on_hand: int = Field(ge=0)
+    reason: Annotated[str, StringConstraints(min_length=1, max_length=255)]
+
+
+class DamageIn(BaseModel):
+    variant_id: int
+    location_id: int
+    qty: int = Field(gt=0)
+    reason: Annotated[str, StringConstraints(max_length=255)] = ""
+
+
+class TransferIn(BaseModel):
+    variant_id: int
+    from_location_id: int
+    to_location_id: int
+    qty: int = Field(gt=0)
+
+
+class ReserveIn(BaseModel):
+    variant_id: int
+    location_id: int
+    qty: int = Field(gt=0)
+    origin: Literal["web", "pos"] = "web"
+    order_ref: Annotated[str, StringConstraints(max_length=64)] | None = None
+    ttl_minutes: int = Field(default=15, ge=0)
+
+
+class ReservationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    variant_id: int
+    location_id: int
+    qty: int
+    origin: str
+    status: str
+    order_ref: str | None = None
+    expires_at: datetime | None = None
+
+
+class LedgerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    variant_id: int
+    location_id: int
+    event_type: str
+    qty_delta: int
+    reserved_delta: int
+    on_hand_after: int
+    reserved_after: int
+    available_after: int
+    reason: str
+    created_at: datetime
+
+
+class LowStockOut(BaseModel):
+    variant_id: int
+    location_id: int
+    available: int
+    threshold: int
+    product_name: str = ""
+    size: str = ""
+
+
+class BackfillIn(BaseModel):
+    location_id: int

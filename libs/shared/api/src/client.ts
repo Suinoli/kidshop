@@ -7,6 +7,13 @@ import {
   LoginInputSchema,
   PosSaleSchema,
   ProductSchema,
+  LedgerEntrySchema,
+  LowStockSchema,
+  StockRowSchema,
+  PayoutInfoSchema,
+  SellerLocationSchema,
+  SellerMeSchema,
+  SellerProfileSchema,
   SessionSchema,
   ShopSchema,
   type AssistedOrder,
@@ -19,6 +26,15 @@ import {
   type Permission,
   type PosSale,
   type Product,
+  type BusinessType,
+  type FulfillmentOption,
+  type LedgerEntry,
+  type LowStock,
+  type StockRow,
+  type PayoutInfo,
+  type SellerLocation,
+  type SellerMe,
+  type SellerProfile,
   type Session,
   type Shop,
 } from "@shopkid/schemas";
@@ -505,4 +521,422 @@ export async function createPosSale(input: CreatePosSaleInput): Promise<PosSale>
     }),
   });
   return mapPosSale(sale);
+}
+
+/* ---------------------- Seller onboarding (Phase B) ---------------------- */
+
+interface ApiSellerProfile {
+  shop_id: string;
+  business_name: string;
+  business_type: string;
+  contact_email: string;
+  contact_phone: string;
+  legal_entity_id: string | null;
+  description: string;
+  status: string;
+  payout_status: string;
+}
+
+interface ApiLocation {
+  id: number;
+  name: string;
+  address_line1: string;
+  address_line2: string;
+  city: string;
+  state: string;
+  postal_code: string;
+  country: string;
+  timezone: string;
+  fulfillment_options: string[];
+  allow_negative_stock: boolean;
+  adjustment_approval_threshold: number;
+  is_active: boolean;
+}
+
+interface ApiPayout {
+  method: string;
+  account_name: string;
+  account_number_masked: string;
+  ifsc: string;
+  upi_id: string;
+  gstin: string;
+  verification_status: string;
+}
+
+interface ApiOnboardingTask {
+  key: string;
+  label: string;
+  status: string;
+  blocked_reason: string | null;
+  sort_order: number;
+}
+
+interface ApiOnboarding {
+  tasks: ApiOnboardingTask[];
+  completed: number;
+  total: number;
+  percent: number;
+}
+
+interface ApiSellerMe {
+  profile: ApiSellerProfile | null;
+  locations: ApiLocation[];
+  payout: ApiPayout | null;
+  onboarding: ApiOnboarding;
+}
+
+function mapSellerProfile(p: ApiSellerProfile): SellerProfile {
+  return SellerProfileSchema.parse({
+    shopId: p.shop_id,
+    businessName: p.business_name,
+    businessType: p.business_type,
+    contactEmail: p.contact_email,
+    contactPhone: p.contact_phone,
+    legalEntityId: p.legal_entity_id,
+    description: p.description,
+    status: p.status,
+    payoutStatus: p.payout_status,
+  });
+}
+
+function mapLocation(l: ApiLocation): SellerLocation {
+  return SellerLocationSchema.parse({
+    id: String(l.id),
+    name: l.name,
+    addressLine1: l.address_line1,
+    addressLine2: l.address_line2,
+    city: l.city,
+    state: l.state,
+    postalCode: l.postal_code,
+    country: l.country,
+    timezone: l.timezone,
+    fulfillmentOptions: l.fulfillment_options,
+    allowNegativeStock: l.allow_negative_stock,
+    adjustmentApprovalThreshold: l.adjustment_approval_threshold,
+    isActive: l.is_active,
+  });
+}
+
+function mapPayout(p: ApiPayout): PayoutInfo {
+  return PayoutInfoSchema.parse({
+    method: p.method,
+    accountName: p.account_name,
+    accountNumberMasked: p.account_number_masked,
+    ifsc: p.ifsc,
+    upiId: p.upi_id,
+    gstin: p.gstin,
+    verificationStatus: p.verification_status,
+  });
+}
+
+export async function fetchSellerMe(): Promise<SellerMe> {
+  const me = await apiRequest<ApiSellerMe>("/sellers/me");
+  return SellerMeSchema.parse({
+    profile: me.profile ? mapSellerProfile(me.profile) : null,
+    locations: me.locations.map(mapLocation),
+    payout: me.payout ? mapPayout(me.payout) : null,
+    onboarding: {
+      tasks: me.onboarding.tasks.map((t) => ({
+        key: t.key,
+        label: t.label,
+        status: t.status,
+        blockedReason: t.blocked_reason,
+        sortOrder: t.sort_order,
+      })),
+      completed: me.onboarding.completed,
+      total: me.onboarding.total,
+      percent: me.onboarding.percent,
+    },
+  });
+}
+
+export interface SellerProfileInput {
+  businessName: string;
+  businessType: BusinessType;
+  contactEmail: string;
+  contactPhone: string;
+  legalEntityId?: string | null;
+  description: string;
+}
+
+export async function updateSellerProfile(
+  input: SellerProfileInput,
+): Promise<SellerProfile> {
+  const profile = await apiRequest<ApiSellerProfile>("/sellers/me", {
+    method: "PUT",
+    body: JSON.stringify({
+      business_name: input.businessName,
+      business_type: input.businessType,
+      contact_email: input.contactEmail,
+      contact_phone: input.contactPhone,
+      legal_entity_id: input.legalEntityId || null,
+      description: input.description,
+    }),
+  });
+  return mapSellerProfile(profile);
+}
+
+export interface SellerLocationInput {
+  name: string;
+  city: string;
+  postalCode: string;
+  state?: string;
+  addressLine1?: string;
+  timezone?: string;
+  fulfillmentOptions?: FulfillmentOption[];
+}
+
+export async function createSellerLocation(
+  input: SellerLocationInput,
+): Promise<SellerLocation> {
+  const location = await apiRequest<ApiLocation>("/sellers/me/locations", {
+    method: "POST",
+    body: JSON.stringify({
+      name: input.name,
+      city: input.city,
+      postal_code: input.postalCode,
+      state: input.state ?? "",
+      address_line1: input.addressLine1 ?? "",
+      timezone: input.timezone ?? "Asia/Kolkata",
+      fulfillment_options: input.fulfillmentOptions ?? ["pickup", "ship_from_store"],
+    }),
+  });
+  return mapLocation(location);
+}
+
+export async function updateSellerLocation(
+  locationId: string,
+  input: Partial<SellerLocationInput> & { isActive?: boolean },
+): Promise<SellerLocation> {
+  const location = await apiRequest<ApiLocation>(
+    `/sellers/me/locations/${locationId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: input.name,
+        city: input.city,
+        postal_code: input.postalCode,
+        state: input.state,
+        address_line1: input.addressLine1,
+        timezone: input.timezone,
+        fulfillment_options: input.fulfillmentOptions,
+        is_active: input.isActive,
+      }),
+    },
+  );
+  return mapLocation(location);
+}
+
+export interface PayoutInput {
+  method: "bank" | "upi";
+  accountName: string;
+  accountNumber: string;
+  ifsc: string;
+  upiId: string;
+  gstin: string;
+}
+
+export async function updatePayout(input: PayoutInput): Promise<PayoutInfo> {
+  const payout = await apiRequest<ApiPayout>("/sellers/me/payout", {
+    method: "PUT",
+    body: JSON.stringify({
+      method: input.method,
+      account_name: input.accountName,
+      account_number: input.accountNumber,
+      ifsc: input.ifsc,
+      upi_id: input.upiId,
+      gstin: input.gstin,
+    }),
+  });
+  return mapPayout(payout);
+}
+
+/* ---------------------------- Inventory (Phase D) ---------------------------- */
+
+interface ApiStockRow {
+  variant_id: number;
+  product_id: number;
+  product_name: string;
+  size: string;
+  sku: string | null;
+  location_id: number;
+  on_hand: number;
+  reserved: number;
+  available: number;
+  damaged: number;
+  in_transit: number;
+  low_stock: boolean;
+}
+
+interface ApiLedgerEntry {
+  id: number;
+  variant_id: number;
+  location_id: number;
+  event_type: string;
+  qty_delta: number;
+  reserved_delta: number;
+  on_hand_after: number;
+  reserved_after: number;
+  available_after: number;
+  reason: string;
+  created_at: string;
+}
+
+interface ApiLowStock {
+  variant_id: number;
+  location_id: number;
+  available: number;
+  threshold: number;
+  product_name: string;
+  size: string;
+}
+
+export async function fetchInventoryStock(locationId: number): Promise<StockRow[]> {
+  const rows = await apiRequest<ApiStockRow[]>(
+    `/inventory/stock?location_id=${locationId}`,
+  );
+  return rows.map((r) =>
+    StockRowSchema.parse({
+      variantId: r.variant_id,
+      productId: r.product_id,
+      productName: r.product_name,
+      size: r.size,
+      sku: r.sku,
+      locationId: r.location_id,
+      onHand: r.on_hand,
+      reserved: r.reserved,
+      available: r.available,
+      damaged: r.damaged,
+      inTransit: r.in_transit,
+      lowStock: r.low_stock,
+    }),
+  );
+}
+
+export async function fetchInventoryLedger(
+  locationId: number,
+  variantId?: number,
+  limit = 100,
+): Promise<LedgerEntry[]> {
+  const params = new URLSearchParams({
+    location_id: String(locationId),
+    limit: String(limit),
+  });
+  if (variantId !== undefined) params.set("variant_id", String(variantId));
+  const rows = await apiRequest<ApiLedgerEntry[]>(
+    `/inventory/ledger?${params.toString()}`,
+  );
+  return rows.map((r) =>
+    LedgerEntrySchema.parse({
+      id: r.id,
+      variantId: r.variant_id,
+      locationId: r.location_id,
+      eventType: r.event_type,
+      qtyDelta: r.qty_delta,
+      reservedDelta: r.reserved_delta,
+      onHandAfter: r.on_hand_after,
+      reservedAfter: r.reserved_after,
+      availableAfter: r.available_after,
+      reason: r.reason,
+      createdAt: r.created_at,
+    }),
+  );
+}
+
+export async function fetchLowStock(locationId: number): Promise<LowStock[]> {
+  const rows = await apiRequest<ApiLowStock[]>(
+    `/inventory/low-stock?location_id=${locationId}`,
+  );
+  return rows.map((r) =>
+    LowStockSchema.parse({
+      variantId: r.variant_id,
+      locationId: r.location_id,
+      available: r.available,
+      threshold: r.threshold,
+      productName: r.product_name,
+      size: r.size,
+    }),
+  );
+}
+
+export interface ReceiveStockInput {
+  variantId: number;
+  locationId: number;
+  qty: number;
+  reason?: string;
+}
+
+export async function receiveStock(input: ReceiveStockInput): Promise<void> {
+  await apiRequest("/inventory/receive", {
+    method: "POST",
+    body: JSON.stringify({
+      variant_id: input.variantId,
+      location_id: input.locationId,
+      qty: input.qty,
+      reason: input.reason ?? "",
+    }),
+  });
+}
+
+export interface AdjustStockInput {
+  variantId: number;
+  locationId: number;
+  newOnHand: number;
+  reason: string;
+}
+
+export async function adjustStock(input: AdjustStockInput): Promise<void> {
+  await apiRequest("/inventory/adjust", {
+    method: "POST",
+    body: JSON.stringify({
+      variant_id: input.variantId,
+      location_id: input.locationId,
+      new_on_hand: input.newOnHand,
+      reason: input.reason,
+    }),
+  });
+}
+
+export async function backfillInventory(locationId: number): Promise<number> {
+  const result = await apiRequest<{ created: number }>("/inventory/backfill", {
+    method: "POST",
+    body: JSON.stringify({ location_id: locationId }),
+  });
+  return result.created;
+}
+
+export interface RegisterSellerInput {
+  businessName: string;
+  businessType: BusinessType;
+  ownerName: string;
+  contactEmail: string;
+  contactPhone?: string;
+  password: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+}
+
+export async function registerSeller(input: RegisterSellerInput): Promise<Session> {
+  const response = await apiRequest<{ token: string; employee: ApiEmployee }>(
+    "/sellers/register",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        business_name: input.businessName,
+        business_type: input.businessType,
+        owner_name: input.ownerName,
+        contact_email: input.contactEmail,
+        contact_phone: input.contactPhone ?? "",
+        password: input.password,
+        city: input.city ?? "",
+        state: input.state ?? "",
+        postal_code: input.postalCode ?? "",
+      }),
+    },
+  );
+  return SessionSchema.parse({
+    token: response.token,
+    employee: mapEmployee(response.employee),
+  });
 }
