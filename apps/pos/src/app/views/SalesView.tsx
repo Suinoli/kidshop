@@ -1,7 +1,18 @@
 import { useEffect, useState } from "react";
-import { usePosSales, useShops } from "@shopkid/api";
+import { usePosSales, useShops, useUpdatePosSale } from "@shopkid/api";
+import type { PosSale } from "@shopkid/schemas";
 import { formatINR } from "@shopkid/state";
 import { buildInvoiceText, emailUrl, smsUrl, whatsappUrl } from "../lib/invoice";
+
+type DraftLine = {
+  productId?: string;
+  productName?: string;
+  size: string;
+  qty: number;
+  unitPrice: number;
+  discountType: "fixed" | "percentage";
+  discountValue: number;
+};
 
 type Preset =
   | "today"
@@ -101,6 +112,81 @@ export function SalesView({ shopId }: { shopId: string }) {
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
 
+  const updateSale = useUpdatePosSale();
+  const [editingSale, setEditingSale] = useState<PosSale | null>(null);
+  const [draftLines, setDraftLines] = useState<DraftLine[]>([]);
+  const [draftDate, setDraftDate] = useState("");
+  const [draftNote, setDraftNote] = useState("");
+  const [draftDiscountType, setDraftDiscountType] = useState<"fixed" | "percentage">(
+    "fixed",
+  );
+  const [draftDiscountValue, setDraftDiscountValue] = useState(0);
+  const [editError, setEditError] = useState("");
+
+  const openEditor = (sale: PosSale) => {
+    setEditingSale(sale);
+    setDraftLines(
+      sale.lines.map((line) => ({
+        productId: line.productId ?? undefined,
+        productName: line.productId ? undefined : line.productName,
+        size: line.size,
+        qty: line.qty,
+        unitPrice: line.unitPrice,
+        discountType: line.discountType,
+        discountValue: line.discountValue,
+      })),
+    );
+    setDraftDate(sale.saleDate ?? sale.createdAt.slice(0, 10));
+    setDraftNote(sale.note ?? "");
+    setDraftDiscountType(sale.discountType);
+    setDraftDiscountValue(sale.discountValue);
+    setEditError("");
+  };
+
+  const patchDraftLine = (index: number, patch: Partial<DraftLine>) => {
+    setDraftLines((current) =>
+      current.map((line, i) => (i === index ? { ...line, ...patch } : line)),
+    );
+  };
+
+  const saveEdit = () => {
+    if (!editingSale) return;
+    if (!draftLines.length) {
+      setEditError("An invoice needs at least one line item");
+      return;
+    }
+    updateSale.mutate(
+      {
+        saleId: editingSale.id,
+        customerId: editingSale.customerId ?? undefined,
+        paymentMethod: editingSale.paymentMethod,
+        discountType: draftDiscountType,
+        discountValue: draftDiscountValue,
+        taxPercent: 5,
+        saleDate: draftDate,
+        note: draftNote,
+        payments: [],
+        items: draftLines.map((line) => ({
+          productId: line.productId,
+          productName: line.productName,
+          size: line.size,
+          qty: line.qty,
+          unitPrice: line.unitPrice,
+          discountType: line.discountType,
+          discountValue: line.discountValue,
+          allowOversell: true,
+        })),
+      },
+      {
+        onSuccess: () => {
+          setEditingSale(null);
+          setEditError("");
+        },
+        onError: (error) => setEditError(error.message),
+      },
+    );
+  };
+
   return (
     <div className="orders-view">
       <div className="filter-row">
@@ -158,6 +244,7 @@ export function SalesView({ shopId }: { shopId: string }) {
                   <th>Payment</th>
                   <th className="right">Total</th>
                   <th>Share</th>
+                  <th>Edit</th>
                 </tr>
               </thead>
               <tbody>
@@ -165,10 +252,15 @@ export function SalesView({ shopId }: { shopId: string }) {
                   <tr key={sale.id}>
                     <td className="strong">{sale.reference}</td>
                     <td className="muted">
-                      {new Date(sale.createdAt).toLocaleString("en-IN", {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      })}
+                      {sale.saleDate
+                        ? new Date(`${sale.saleDate}T00:00:00`).toLocaleDateString(
+                            "en-IN",
+                            { dateStyle: "medium" },
+                          )
+                        : new Date(sale.createdAt).toLocaleString("en-IN", {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          })}
                     </td>
                     <td>{sale.customerName ?? "Walk-in"}</td>
                     <td>{sale.itemsCount}</td>
@@ -194,11 +286,16 @@ export function SalesView({ shopId }: { shopId: string }) {
                         <a href={smsUrl(buildInvoiceText(sale, shopName))}>SMS</a>
                       </div>
                     </td>
+                    <td>
+                      <button className="btn tiny" onClick={() => openEditor(sale)}>
+                        Edit
+                      </button>
+                    </td>
                   </tr>
                 ))}
                 {!rows.length && (
                   <tr>
-                    <td colSpan={7} className="muted center pad">
+                    <td colSpan={8} className="muted center pad">
                       No sales in this period.
                     </td>
                   </tr>
@@ -230,6 +327,154 @@ export function SalesView({ shopId }: { shopId: string }) {
           </div>
         </div>
       </section>
+
+      {editingSale && (
+        <div className="modal-backdrop" onClick={() => setEditingSale(null)}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <h2>Edit {editingSale.reference}</h2>
+              <button className="link" onClick={() => setEditingSale(null)}>
+                ✕
+              </button>
+            </div>
+
+            <div className="modal-grid">
+              <label>
+                <span>Invoice date</span>
+                <input
+                  type="date"
+                  value={draftDate}
+                  max={today}
+                  onChange={(e) => setDraftDate(e.target.value || today)}
+                />
+              </label>
+              <label>
+                <span>Order discount</span>
+                <div className="inline-fields">
+                  <select
+                    value={draftDiscountType}
+                    onChange={(e) =>
+                      setDraftDiscountType(
+                        e.target.value === "percentage" ? "percentage" : "fixed",
+                      )
+                    }
+                  >
+                    <option value="fixed">₹</option>
+                    <option value="percentage">%</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    value={draftDiscountValue}
+                    onChange={(e) =>
+                      setDraftDiscountValue(Number(e.target.value) || 0)
+                    }
+                  />
+                </div>
+              </label>
+            </div>
+
+            <div className="modal-lines">
+              {draftLines.map((line, index) => (
+                <div className="modal-line" key={index}>
+                  <div className="modal-line-name">
+                    <strong>{line.productName ?? `Product #${line.productId}`}</strong>
+                    <span className="muted tiny">{line.size}</span>
+                  </div>
+                  <label>
+                    <span>Qty</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={line.qty}
+                      onChange={(e) =>
+                        patchDraftLine(index, { qty: Math.max(1, Number(e.target.value) || 1) })
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Price</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={line.unitPrice}
+                      onChange={(e) =>
+                        patchDraftLine(index, { unitPrice: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Disc.</span>
+                    <div className="inline-fields">
+                      <select
+                        value={line.discountType}
+                        onChange={(e) =>
+                          patchDraftLine(index, {
+                            discountType:
+                              e.target.value === "percentage" ? "percentage" : "fixed",
+                          })
+                        }
+                      >
+                        <option value="fixed">₹</option>
+                        <option value="percentage">%</option>
+                      </select>
+                      <input
+                        type="number"
+                        min={0}
+                        value={line.discountValue}
+                        onChange={(e) =>
+                          patchDraftLine(index, {
+                            discountValue: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                    </div>
+                  </label>
+                  <button
+                    className="link danger"
+                    type="button"
+                    onClick={() =>
+                      setDraftLines((current) =>
+                        current.filter((_, i) => i !== index),
+                      )
+                    }
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <label className="modal-note">
+              <span>Note (not on invoice)</span>
+              <textarea
+                rows={2}
+                value={draftNote}
+                onChange={(e) => setDraftNote(e.target.value)}
+              />
+            </label>
+
+            {editError && <p className="notice error">{editError}</p>}
+            <div className="row-actions">
+              <button
+                className="btn primary"
+                type="button"
+                onClick={saveEdit}
+                disabled={updateSale.isPending}
+              >
+                {updateSale.isPending ? "Saving…" : "Save changes"}
+              </button>
+              <button
+                className="btn"
+                type="button"
+                onClick={() => setEditingSale(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

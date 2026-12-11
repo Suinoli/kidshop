@@ -11,6 +11,7 @@ from app.schemas import (
     CustomerOut,
     CustomerPage,
     CustomerSummaryOut,
+    CustomerUpdate,
 )
 from app.services.common import normalize_phone
 
@@ -124,6 +125,47 @@ def create_customer(
         tags=payload.tags,
     )
     db.add(customer)
+    db.commit()
+    db.refresh(customer)
+    return customer
+
+
+@router.patch("/{customer_id}", response_model=CustomerOut)
+def update_customer(
+    customer_id: int,
+    payload: CustomerUpdate,
+    db: Session = Depends(get_db),
+    employee: Employee = Depends(get_current_employee),
+):
+    """Edit a customer's contact details (name / phone)."""
+    customer = db.get(Customer, customer_id)
+    if customer is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    if customer.shop_id != employee.shop_id:
+        raise HTTPException(status_code=403, detail="Cross-shop access denied")
+
+    if payload.name is not None:
+        name = payload.name.strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="Name cannot be empty")
+        customer.name = name
+
+    if payload.phone is not None:
+        phone = normalize_phone(payload.phone)
+        if phone:
+            existing = db.scalar(
+                select(Customer).where(
+                    Customer.shop_id == customer.shop_id,
+                    Customer.phone == phone,
+                    Customer.id != customer.id,
+                )
+            )
+            if existing:
+                raise HTTPException(
+                    status_code=409, detail="Customer with this phone exists"
+                )
+        customer.phone = phone or None
+
     db.commit()
     db.refresh(customer)
     return customer

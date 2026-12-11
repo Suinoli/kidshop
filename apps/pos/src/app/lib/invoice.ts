@@ -2,10 +2,15 @@ import type { PosSale } from "@shopkid/schemas";
 import { formatINRExact } from "@shopkid/state";
 
 export function buildInvoiceText(sale: PosSale, shopName = "ShopKid"): string {
-  const when = new Date(sale.createdAt);
+  // Prefer the business date (supports back-dated invoices).
+  const when = sale.saleDate
+    ? new Date(`${sale.saleDate}T00:00:00`)
+    : new Date(sale.createdAt);
   const date = Number.isNaN(when.getTime())
-    ? sale.createdAt
-    : when.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+    ? (sale.saleDate ?? sale.createdAt)
+    : sale.saleDate
+      ? when.toLocaleDateString("en-IN", { dateStyle: "medium" })
+      : when.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
   const lines = sale.lines
     .map(
       (line) =>
