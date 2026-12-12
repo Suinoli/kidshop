@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { useStoreCart, cartCount } from "./cart";
 import { navigate, parseLocation, useLocation } from "./router";
 import { CartView } from "./views/CartView";
+import { CheckoutView } from "./views/CheckoutView";
 import { HomeView } from "./views/HomeView";
+import { OrderView } from "./views/OrderView";
 import { ProductView } from "./views/ProductView";
 import { ProductsView } from "./views/ProductsView";
 import { ShopsView } from "./views/ShopsView";
@@ -31,6 +33,7 @@ export default function App() {
   let content: ReactNode;
   const productMatch = pathname.match(/^\/product\/(\d+)$/);
   const shopMatch = pathname.match(/^\/shops\/([^/]+)$/);
+  const orderMatch = pathname.match(/^\/order\/([^/]+)$/);
 
   if (pathname === "/") content = <HomeView />;
   else if (pathname === "/products") content = <ProductsView searchParams={searchParams} />;
@@ -38,6 +41,14 @@ export default function App() {
   else if (pathname === "/shops") content = <ShopsView />;
   else if (shopMatch) content = <ShopView id={decodeURIComponent(shopMatch[1])} />;
   else if (pathname === "/cart") content = <CartView />;
+  else if (pathname === "/checkout") content = <CheckoutView />;
+  else if (orderMatch)
+    content = (
+      <OrderView
+        reference={decodeURIComponent(orderMatch[1])}
+        searchParams={searchParams}
+      />
+    );
   else content = <NotFound />;
 
   const navClass = (target: string) =>

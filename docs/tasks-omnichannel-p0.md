@@ -164,7 +164,7 @@ flowchart LR
 
 ## Phase E — E‑commerce & marketplace  *(FR-EC-*, P0 Kidone / P1 external)*
 
-> **Status: E1 implemented** — public read APIs (`app/routers/storefront.py`, `app/schemas_storefront.py`) at `/api/v1/storefront/*`; new `apps/storefront` React app (Home, Listing with URL filters/sort/pagination, PDP, Shops, Shop profile, multi-shop cart preview). E2 cart is client-side only; E3/E4 next. Tests: `tests/test_storefront.py`.
+> **Status: E1 + E2/E3 core implemented** — public read APIs (`app/routers/storefront.py`, `app/schemas_storefront.py`) at `/api/v1/storefront/*`; new `apps/storefront` React app (Home, Listing with URL filters/sort/pagination, PDP, Shops, Shop profile, multi-shop cart, checkout with per-shop fulfilment, order confirmation + cancel). Checkout quote/place revalidate stock/price; `place` requires `Idempotency-Key`; guest order lookup by phone. Orders live in `store_orders` / `store_seller_orders` / `store_order_lines` / `store_order_events` (migration `j9e0f1a2b3c4`). Tests: `tests/test_storefront.py`, `tests/test_storefront_checkout.py`. Promotions + full order state machine + seller listing sync remain.
 
 ### E1. Storefront read APIs  *(FR-EC-1, FR-EC-2)*
 - [x] Public catalog API: search, category nav, filters (size/age, brand, price, occasion, color, availability) — `GET /storefront/products` + `/facets`
@@ -173,16 +173,16 @@ flowchart LR
 
 ### E2. Cart & multi‑seller  *(FR-EC-3)*
 - [~] `Cart`/`CartItem` with seller attribution — client-side persisted cart grouped by shop (`apps/storefront/src/app/cart.ts`); no server cart yet
-- [ ] Per‑seller shipping/delivery; block/redirect un‑shippable lines
-- [~] Cart UI with split‑shipment disclosure — per-shop groups shown in `CartView`
+- [~] Per‑seller shipping/delivery; block/redirect un‑shippable lines — per-shop delivery/pickup + ₹49 delivery fee in quote/place; addressability validation pending
+- [x] Cart UI with split‑shipment disclosure — per-shop groups in `CartView` and checkout
 
 ### E3. Checkout & revalidation  *(FR-EC-4, FR-EC-5)*
-- [ ] Revalidate price + inventory immediately before payment
-- [ ] Conflict UI (accept‑update / remove)
+- [x] Revalidate price + inventory immediately before payment — `POST /storefront/checkout/quote`; `place` re-runs validation and blocks on conflict
+- [x] Conflict UI (accept‑update / remove) — conflicts surfaced in checkout, place disabled, link back to cart
 - [ ] `Promotion` model + priority rules + role gating (payment gateway integration TBD)
 
 ### E4. Order lifecycle & listing status  *(FR-EC-6, FR-EC-7)*
-- [ ] Create `Order` on checkout; state machine with allowed transitions + audit
+- [~] Create `Order` on checkout; state machine with allowed transitions + audit — `StoreOrder` + per-shop groups created with `order.created` event; `POST /orders/{ref}/cancel` releases stock and records `order.cancelled`; full transition matrix pending
 - [ ] Seller per‑listing status surface (draft/published/rejected/error)
 - [ ] Sync SLA placeholder (numeric TBD)
 

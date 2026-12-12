@@ -299,3 +299,322 @@ export async function fetchStoreSuggestions(q: string): Promise<string[]> {
     `/storefront/search/suggest?q=${encodeURIComponent(q.trim())}`,
   );
 }
+
+/* ------------------------- Checkout & orders (E3/E4) ------------------------- */
+
+export type StoreFulfilmentMethod = "delivery" | "pickup";
+
+export interface StoreCheckoutItem {
+  productId: number;
+  size: string;
+  qty: number;
+}
+
+export interface StoreFulfilmentGroup {
+  shopId: string;
+  fulfilment: StoreFulfilmentMethod;
+}
+
+export interface StoreCustomerInput {
+  name: string;
+  phone: string;
+  email?: string;
+  addressLine1?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+}
+
+export interface StoreQuoteLine {
+  productId: number;
+  variantId: number | null;
+  productName: string;
+  size: string;
+  qty: number;
+  unitPrice: number;
+  lineTotal: number;
+  available: number;
+  conflict: boolean;
+}
+
+export interface StoreQuoteGroup {
+  shop: StoreShop;
+  fulfilment: StoreFulfilmentMethod;
+  lines: StoreQuoteLine[];
+  subtotal: number;
+  deliveryFee: number;
+  tax: number;
+  total: number;
+}
+
+export interface StoreQuote {
+  groups: StoreQuoteGroup[];
+  subtotal: number;
+  deliveryFee: number;
+  tax: number;
+  total: number;
+  conflicts: string[];
+}
+
+export interface StoreOrderLine {
+  productId: number | null;
+  variantId: number | null;
+  productName: string;
+  size: string;
+  qty: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+export interface StoreSellerOrder {
+  shop: StoreShop;
+  fulfilment: StoreFulfilmentMethod;
+  status: string;
+  subtotal: number;
+  deliveryFee: number;
+  tax: number;
+  total: number;
+  lines: StoreOrderLine[];
+}
+
+export interface StoreOrderEvent {
+  event: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface StoreOrder {
+  id: number;
+  reference: string;
+  customerName: string;
+  phone: string;
+  email?: string | null;
+  addressLine1: string;
+  city: string;
+  state: string;
+  pincode: string;
+  status: string;
+  paymentStatus: string;
+  subtotal: number;
+  deliveryFee: number;
+  tax: number;
+  total: number;
+  createdAt: string;
+  groups: StoreSellerOrder[];
+  events: StoreOrderEvent[];
+}
+
+interface ApiQuoteLine {
+  product_id: number;
+  variant_id: number | null;
+  product_name: string;
+  size: string;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+  available: number;
+  conflict: boolean;
+}
+interface ApiQuoteGroup {
+  shop: ApiStoreShop;
+  fulfilment: StoreFulfilmentMethod;
+  lines: ApiQuoteLine[];
+  subtotal: number;
+  delivery_fee: number;
+  tax: number;
+  total: number;
+}
+interface ApiQuote {
+  groups: ApiQuoteGroup[];
+  subtotal: number;
+  delivery_fee: number;
+  tax: number;
+  total: number;
+  conflicts: string[];
+}
+interface ApiOrderLine {
+  product_id: number | null;
+  variant_id: number | null;
+  product_name: string;
+  size: string;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+}
+interface ApiSellerOrder {
+  shop: ApiStoreShop;
+  fulfilment: StoreFulfilmentMethod;
+  status: string;
+  subtotal: number;
+  delivery_fee: number;
+  tax: number;
+  total: number;
+  lines: ApiOrderLine[];
+}
+interface ApiOrder {
+  id: number;
+  reference: string;
+  customer_name: string;
+  phone: string;
+  email: string | null;
+  address_line1: string;
+  city: string;
+  state: string;
+  pincode: string;
+  status: string;
+  payment_status: string;
+  subtotal: number;
+  delivery_fee: number;
+  tax: number;
+  total: number;
+  created_at: string;
+  groups: ApiSellerOrder[];
+  events: { event: string; message: string; created_at: string }[];
+}
+
+function mapQuoteGroup(group: ApiQuoteGroup): StoreQuoteGroup {
+  return {
+    shop: mapShop(group.shop),
+    fulfilment: group.fulfilment,
+    lines: group.lines.map((line) => ({
+      productId: line.product_id,
+      variantId: line.variant_id,
+      productName: line.product_name,
+      size: line.size,
+      qty: line.qty,
+      unitPrice: line.unit_price,
+      lineTotal: line.line_total,
+      available: line.available,
+      conflict: line.conflict,
+    })),
+    subtotal: group.subtotal,
+    deliveryFee: group.delivery_fee,
+    tax: group.tax,
+    total: group.total,
+  };
+}
+
+function mapOrder(order: ApiOrder): StoreOrder {
+  return {
+    id: order.id,
+    reference: order.reference,
+    customerName: order.customer_name,
+    phone: order.phone,
+    email: order.email,
+    addressLine1: order.address_line1,
+    city: order.city,
+    state: order.state,
+    pincode: order.pincode,
+    status: order.status,
+    paymentStatus: order.payment_status,
+    subtotal: order.subtotal,
+    deliveryFee: order.delivery_fee,
+    tax: order.tax,
+    total: order.total,
+    createdAt: order.created_at,
+    groups: order.groups.map((group) => ({
+      shop: mapShop(group.shop),
+      fulfilment: group.fulfilment,
+      status: group.status,
+      subtotal: group.subtotal,
+      deliveryFee: group.delivery_fee,
+      tax: group.tax,
+      total: group.total,
+      lines: group.lines.map((line) => ({
+        productId: line.product_id,
+        variantId: line.variant_id,
+        productName: line.product_name,
+        size: line.size,
+        qty: line.qty,
+        unitPrice: line.unit_price,
+        lineTotal: line.line_total,
+      })),
+    })),
+    events: order.events.map((event) => ({
+      event: event.event,
+      message: event.message,
+      createdAt: event.created_at,
+    })),
+  };
+}
+
+function checkoutBody(
+  items: StoreCheckoutItem[],
+  groups: StoreFulfilmentGroup[],
+) {
+  return {
+    items: items.map((item) => ({
+      product_id: item.productId,
+      size: item.size,
+      qty: item.qty,
+    })),
+    groups: groups.map((group) => ({
+      shop_id: group.shopId,
+      fulfilment: group.fulfilment,
+    })),
+  };
+}
+
+export async function fetchStoreQuote(
+  items: StoreCheckoutItem[],
+  groups: StoreFulfilmentGroup[],
+): Promise<StoreQuote> {
+  const data = await apiRequest<ApiQuote>("/storefront/checkout/quote", {
+    method: "POST",
+    body: JSON.stringify(checkoutBody(items, groups)),
+  });
+  return {
+    groups: data.groups.map(mapQuoteGroup),
+    subtotal: data.subtotal,
+    deliveryFee: data.delivery_fee,
+    tax: data.tax,
+    total: data.total,
+    conflicts: data.conflicts,
+  };
+}
+
+export async function placeStoreOrder(input: {
+  items: StoreCheckoutItem[];
+  groups: StoreFulfilmentGroup[];
+  customer: StoreCustomerInput;
+  idempotencyKey: string;
+}): Promise<StoreOrder> {
+  const order = await apiRequest<ApiOrder>("/storefront/checkout/place", {
+    method: "POST",
+    headers: { "Idempotency-Key": input.idempotencyKey },
+    body: JSON.stringify({
+      ...checkoutBody(input.items, input.groups),
+      customer: {
+        name: input.customer.name,
+        phone: input.customer.phone,
+        email: input.customer.email,
+        address_line1: input.customer.addressLine1,
+        city: input.customer.city,
+        state: input.customer.state,
+        pincode: input.customer.pincode,
+      },
+    }),
+  });
+  return mapOrder(order);
+}
+
+export async function fetchStoreOrder(
+  reference: string,
+  phone: string,
+): Promise<StoreOrder> {
+  const order = await apiRequest<ApiOrder>(
+    `/storefront/orders/${encodeURIComponent(reference)}?phone=${encodeURIComponent(phone)}`,
+  );
+  return mapOrder(order);
+}
+
+export async function cancelStoreOrder(
+  reference: string,
+  phone: string,
+): Promise<StoreOrder> {
+  const order = await apiRequest<ApiOrder>(
+    `/storefront/orders/${encodeURIComponent(reference)}/cancel?phone=${encodeURIComponent(phone)}`,
+    { method: "POST" },
+  );
+  return mapOrder(order);
+}

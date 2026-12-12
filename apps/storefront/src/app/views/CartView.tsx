@@ -94,12 +94,15 @@ export function CartView() {
           <span>Total</span>
           <span>{formatINR(grandTotal)}</span>
         </div>
-        <button className="sf-btn primary block" disabled>
-          Checkout coming next (Phase E3)
+        <button
+          className="sf-btn primary block"
+          onClick={() => navigate("/checkout")}
+        >
+          Proceed to checkout
         </button>
         <p className="sf-muted small">
-          This cart is grouped per shop. Checkout will revalidate stock and price
-          before payment.
+          Stock and prices are revalidated at checkout. Delivery is charged per
+          shop group.
         </p>
       </section>
     </div>

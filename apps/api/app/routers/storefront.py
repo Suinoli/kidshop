@@ -4,23 +4,53 @@ No authentication. Only customer-facing fields are exposed and only
 `is_online`, approved, sellable products are visible.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, or_, select
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.db import get_db
-from app.models import Product, ProductVariant, Shop
+from app.models import (
+    Product,
+    ProductVariant,
+    Shop,
+    StoreOrder,
+    StoreOrderEvent,
+    StoreOrderLine,
+    StoreSellerOrder,
+)
 from app.schemas_storefront import (
+    StoreCheckoutIn,
     StoreFacets,
     StoreHomeOut,
     StoreImageOut,
+    StoreOrderEventOut,
+    StoreOrderLineOut,
+    StoreOrderOut,
+    StorePlaceIn,
     StoreProductDetail,
     StoreProductPage,
     StoreProductSummary,
+    StoreQuoteGroupOut,
+    StoreQuoteLineOut,
+    StoreQuoteOut,
+    StoreSellerOrderOut,
     StoreShopDetail,
     StoreShopOut,
     StoreVariantOut,
 )
+from app.services import inventory as inv
+from app.services.inventory import default_location_id
+
+MONEY = Decimal("0.01")
+DELIVERY_FEE = Decimal("49.00")
+TAX_RATE = Decimal("0.05")
+
+
+def _money(value: object) -> Decimal:
+    return Decimal(str(value)).quantize(MONEY)
+
 
 router = APIRouter(prefix="/storefront", tags=["storefront"])
 
@@ -383,3 +413,410 @@ def search_suggest(q: str = Query("", max_length=120), db: Session = Depends(get
         .limit(8)
     )
     return list(rows)
+
+
+# ------------------------- Checkout & orders (E2/E3/E4) -------------------------
+
+
+def _quote_groups(db: Session, payload: StoreCheckoutIn):
+    """Revalidate price/stock and group lines per shop."""
+    grouped: dict[str, dict] = {}
+    conflicts: list[str] = []
+
+    for item in payload.items:
+        product = db.scalar(
+            select(Product)
+            .where(Product.id == item.product_id)
+            .options(
+                selectinload(Product.variants),
+                joinedload(Product.shop),
+            )
+        )
+        if (
+            product is None
+            or not product.is_online
+            or product.is_not_for_sale
+            or product.moderation_state != "approved"
+        ):
+            conflicts.append(f"Product #{item.product_id} is no longer available")
+            continue
+
+        variant = next(
+            (variant for variant in product.variants if variant.size == item.size),
+            None,
+        )
+        if variant is None and len(product.variants) == 1:
+            variant = product.variants[0]
+        if variant is None:
+            conflicts.append(f"Size {item.size} not found for {product.name}")
+            continue
+
+        available = max(int(variant.stock), 0)
+        if available < item.qty:
+            conflicts.append(
+                f"{product.name} ({variant.size}) only {available} available"
+            )
+
+        unit_price = (
+            _money(variant.unit_price)
+            if Decimal(variant.unit_price) > 0
+            else _money(product.unit_price)
+        )
+        line_total = (unit_price * item.qty).quantize(MONEY)
+        data = grouped.setdefault(product.shop_id, {"shop": product.shop, "lines": []})
+        data["lines"].append(
+            {
+                "product_id": product.id,
+                "variant_id": variant.id,
+                "product_name": product.name,
+                "size": variant.size,
+                "qty": item.qty,
+                "unit_price": unit_price,
+                "line_total": line_total,
+                "available": available,
+                "conflict": available < item.qty,
+            }
+        )
+
+    fulfilment_by_shop = {group.shop_id: group.fulfilment for group in payload.groups}
+    groups: list[dict] = []
+    for shop_id, data in grouped.items():
+        subtotal = sum(
+            (line["line_total"] for line in data["lines"]), Decimal("0")
+        ).quantize(MONEY)
+        method = fulfilment_by_shop.get(shop_id, "delivery")
+        delivery_fee = DELIVERY_FEE if method == "delivery" else Decimal("0")
+        tax = (subtotal * TAX_RATE).quantize(MONEY)
+        total = (subtotal + delivery_fee + tax).quantize(MONEY)
+        groups.append(
+            {
+                "shop": data["shop"],
+                "fulfilment": method,
+                "lines": data["lines"],
+                "subtotal": subtotal,
+                "delivery_fee": delivery_fee,
+                "tax": tax,
+                "total": total,
+            }
+        )
+    return groups, conflicts
+
+
+def _quote_out(groups: list[dict], conflicts: list[str]) -> StoreQuoteOut:
+    out_groups = []
+    subtotal = delivery = tax = total = Decimal("0")
+    for group in groups:
+        subtotal += group["subtotal"]
+        delivery += group["delivery_fee"]
+        tax += group["tax"]
+        total += group["total"]
+        shop = group["shop"]
+        out_groups.append(
+            StoreQuoteGroupOut(
+                shop=StoreShopOut(
+                    id=shop.id,
+                    name=shop.name,
+                    area=shop.area,
+                    distance_km=float(shop.distance_km),
+                ),
+                fulfilment=group["fulfilment"],
+                lines=[StoreQuoteLineOut(**line) for line in group["lines"]],
+                subtotal=float(group["subtotal"]),
+                delivery_fee=float(group["delivery_fee"]),
+                tax=float(group["tax"]),
+                total=float(group["total"]),
+            )
+        )
+    return StoreQuoteOut(
+        groups=out_groups,
+        subtotal=float(subtotal),
+        delivery_fee=float(delivery),
+        tax=float(tax),
+        total=float(total),
+        conflicts=conflicts,
+    )
+
+
+def _order_query():
+    return select(StoreOrder).options(
+        selectinload(StoreOrder.seller_orders).selectinload(StoreSellerOrder.lines),
+        selectinload(StoreOrder.seller_orders).joinedload(StoreSellerOrder.shop),
+        selectinload(StoreOrder.events),
+    )
+
+
+def _order_out(order: StoreOrder) -> StoreOrderOut:
+    groups = []
+    for seller_order in order.seller_orders:
+        shop = seller_order.shop
+        groups.append(
+            StoreSellerOrderOut(
+                shop=StoreShopOut(
+                    id=shop.id,
+                    name=shop.name,
+                    area=shop.area,
+                    distance_km=float(shop.distance_km),
+                ),
+                fulfilment=seller_order.fulfilment,
+                status=seller_order.status,
+                subtotal=float(seller_order.subtotal),
+                delivery_fee=float(seller_order.delivery_fee),
+                tax=float(seller_order.tax),
+                total=float(seller_order.total),
+                lines=[
+                    StoreOrderLineOut(
+                        product_id=line.product_id,
+                        variant_id=line.variant_id,
+                        product_name=line.product_name,
+                        size=line.size,
+                        qty=line.qty,
+                        unit_price=float(line.unit_price),
+                        line_total=float(line.line_total),
+                    )
+                    for line in seller_order.lines
+                ],
+            )
+        )
+    return StoreOrderOut(
+        id=order.id,
+        reference=order.reference,
+        customer_name=order.customer_name,
+        phone=order.phone,
+        email=order.email,
+        address_line1=order.address_line1,
+        city=order.city,
+        state=order.state,
+        pincode=order.pincode,
+        status=order.status,
+        payment_status=order.payment_status,
+        subtotal=float(order.subtotal),
+        delivery_fee=float(order.delivery_fee),
+        tax=float(order.tax),
+        total=float(order.total),
+        created_at=order.created_at,
+        groups=groups,
+        events=[
+            StoreOrderEventOut(
+                event=event.event,
+                message=event.message,
+                created_at=event.created_at,
+            )
+            for event in order.events
+        ],
+    )
+
+
+@router.post("/checkout/quote", response_model=StoreQuoteOut)
+def checkout_quote(payload: StoreCheckoutIn, db: Session = Depends(get_db)):
+    groups, conflicts = _quote_groups(db, payload)
+    return _quote_out(groups, conflicts)
+
+
+@router.post("/checkout/place", response_model=StoreOrderOut, status_code=201)
+def place_order(
+    payload: StorePlaceIn,
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+):
+    if not idempotency_key:
+        raise HTTPException(
+            status_code=400, detail="Idempotency-Key header is required"
+        )
+
+    existing = db.scalar(
+        _order_query().where(StoreOrder.idempotency_key == idempotency_key)
+    )
+    if existing is not None:
+        return _order_out(existing)
+
+    groups, conflicts = _quote_groups(db, payload)
+    if conflicts or not groups:
+        raise HTTPException(
+            status_code=409,
+            detail="Stock or price changed: " + "; ".join(conflicts or ["empty cart"]),
+        )
+
+    subtotal = sum((group["subtotal"] for group in groups), Decimal("0"))
+    delivery_fee = sum((group["delivery_fee"] for group in groups), Decimal("0"))
+    tax = sum((group["tax"] for group in groups), Decimal("0"))
+    total = sum((group["total"] for group in groups), Decimal("0"))
+
+    order = StoreOrder(
+        reference="PENDING",
+        customer_name=payload.customer.name.strip(),
+        phone=payload.customer.phone.strip(),
+        email=payload.customer.email,
+        address_line1=payload.customer.address_line1.strip(),
+        city=payload.customer.city.strip(),
+        state=payload.customer.state.strip(),
+        pincode=payload.customer.pincode.strip(),
+        subtotal=subtotal,
+        delivery_fee=delivery_fee,
+        tax=tax,
+        total=total,
+        status="created",
+        payment_status="pending",
+        idempotency_key=idempotency_key,
+    )
+    db.add(order)
+    db.flush()
+    order.reference = f"ORD-{1000 + order.id}"
+    db.add(
+        StoreOrderEvent(
+            order_id=order.id,
+            event="order.created",
+            message="Order placed. Payment pending (sandbox).",
+        )
+    )
+
+    try:
+        for group in groups:
+            shop = group["shop"]
+            seller_order = StoreSellerOrder(
+                order_id=order.id,
+                shop_id=shop.id,
+                fulfilment=group["fulfilment"],
+                status="created",
+                subtotal=group["subtotal"],
+                delivery_fee=group["delivery_fee"],
+                tax=group["tax"],
+                total=group["total"],
+            )
+            db.add(seller_order)
+            db.flush()
+
+            location_id = default_location_id(db, shop.id)
+            for line in group["lines"]:
+                db.add(
+                    StoreOrderLine(
+                        seller_order_id=seller_order.id,
+                        product_id=line["product_id"],
+                        variant_id=line["variant_id"],
+                        product_name=line["product_name"],
+                        size=line["size"],
+                        qty=line["qty"],
+                        unit_price=line["unit_price"],
+                        line_total=line["line_total"],
+                    )
+                )
+                if line["variant_id"] is None:
+                    continue
+                if location_id is not None:
+                    inv.ensure_stock(db, line["variant_id"], location_id)
+                    inv.consume_sale(
+                        db,
+                        line["variant_id"],
+                        location_id,
+                        line["qty"],
+                        ref_id=order.reference,
+                    )
+                else:
+                    result = db.execute(
+                        update(ProductVariant)
+                        .where(
+                            ProductVariant.id == line["variant_id"],
+                            ProductVariant.stock >= line["qty"],
+                        )
+                        .values(stock=ProductVariant.stock - line["qty"])
+                    )
+                    if result.rowcount != 1:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Stock changed for {line['product_name']}",
+                        )
+    except HTTPException:
+        db.rollback()
+        raise
+    except inv.StockError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    db.commit()
+    saved = db.scalar(_order_query().where(StoreOrder.id == order.id))
+    return _order_out(saved)
+
+
+@router.get("/orders", response_model=list[StoreOrderOut])
+def list_orders(
+    phone: str = Query(..., min_length=6, max_length=20),
+    db: Session = Depends(get_db),
+):
+    orders = db.scalars(
+        _order_query()
+        .where(StoreOrder.phone == phone.strip())
+        .order_by(StoreOrder.id.desc())
+    )
+    return [_order_out(order) for order in orders]
+
+
+@router.get("/orders/{reference}", response_model=StoreOrderOut)
+def get_order(
+    reference: str,
+    phone: str = Query(..., min_length=6, max_length=20),
+    db: Session = Depends(get_db),
+):
+    order = db.scalar(
+        _order_query().where(
+            StoreOrder.reference == reference, StoreOrder.phone == phone.strip()
+        )
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return _order_out(order)
+
+
+@router.post("/orders/{reference}/cancel", response_model=StoreOrderOut)
+def cancel_order(
+    reference: str,
+    phone: str = Query(..., min_length=6, max_length=20),
+    db: Session = Depends(get_db),
+):
+    order = db.scalar(
+        _order_query().where(
+            StoreOrder.reference == reference, StoreOrder.phone == phone.strip()
+        )
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status != "created":
+        raise HTTPException(
+            status_code=400, detail="Only newly created orders can be cancelled"
+        )
+
+    try:
+        for seller_order in order.seller_orders:
+            location_id = default_location_id(db, seller_order.shop_id)
+            for line in seller_order.lines:
+                if line.variant_id is None:
+                    continue
+                if location_id is not None:
+                    inv.receive(
+                        db,
+                        line.variant_id,
+                        location_id,
+                        line.qty,
+                        reason=f"cancel {order.reference}",
+                    )
+                else:
+                    db.execute(
+                        update(ProductVariant)
+                        .where(ProductVariant.id == line.variant_id)
+                        .values(stock=ProductVariant.stock + line.qty)
+                    )
+            seller_order.status = "cancelled"
+        order.status = "cancelled"
+        order.payment_status = "cancelled"
+        db.add(
+            StoreOrderEvent(
+                order_id=order.id,
+                event="order.cancelled",
+                message="Order cancelled and stock released.",
+            )
+        )
+    except inv.StockError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    db.commit()
+    saved = db.scalar(_order_query().where(StoreOrder.id == order.id))
+    return _order_out(saved)
