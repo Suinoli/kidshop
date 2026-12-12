@@ -280,6 +280,8 @@ class PosSalePage(BaseModel):
     total: int
     limit: int
     offset: int
+    # Sum of invoice totals across the whole filtered range (not just page).
+    total_value: float = 0
 
 
 class ImportErrorItem(BaseModel):

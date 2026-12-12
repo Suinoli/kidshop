@@ -182,6 +182,11 @@ export interface Page<T> {
   offset: number;
 }
 
+export interface PosSalePage extends Page<PosSale> {
+  /** Sum of totals across the whole filtered range. */
+  totalValue: number;
+}
+
 interface ApiEmployee {
   id: number;
   shop_id: string;
@@ -511,7 +516,7 @@ export async function fetchPosSales(
   dateTo?: string,
   page = 1,
   pageSize = 25,
-): Promise<Page<PosSale>> {
+): Promise<PosSalePage> {
   const params = new URLSearchParams({
     shop_id: shopId,
     limit: String(pageSize),
@@ -519,10 +524,14 @@ export async function fetchPosSales(
   });
   if (dateFrom) params.set("from", dateFrom);
   if (dateTo) params.set("to", dateTo);
-  const response = await apiRequest<ApiPage<ApiPosSale>>(
+  const response = await apiRequest<ApiPage<ApiPosSale> & { total_value?: number }>(
     `/pos-sales?${params.toString()}`,
   );
-  return { ...response, items: response.items.map(mapPosSale) };
+  return {
+    ...response,
+    totalValue: response.total_value ?? 0,
+    items: response.items.map(mapPosSale),
+  };
 }
 
 function posSaleBody(input: CreatePosSaleInput) {

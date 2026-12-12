@@ -1095,6 +1095,23 @@ input {
   width: 176px;
 }
 
+/* Sales totals summary */
+.sales-summary {
+  margin-bottom: 10px;
+}
+
+.data-table tfoot td {
+  border-top: 2px solid var(--line);
+  background: var(--cream);
+  font-weight: 700;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.data-table tfoot .summary-row td.right {
+  text-align: right;
+}
+
 /* Invoice enhancements: custom items, line discounts, editing */
 .panel-head-actions {
   display: flex;

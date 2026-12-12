@@ -368,6 +368,10 @@ def list_pos_sales(
         conditions.append(sale_day <= date_to)
 
     total = db.scalar(select(func.count()).select_from(PosSale).where(*conditions)) or 0
+    total_value = (
+        db.scalar(select(func.coalesce(func.sum(PosSale.total), 0)).where(*conditions))
+        or 0
+    )
     stmt = (
         select(PosSale)
         .where(*conditions)
@@ -379,6 +383,7 @@ def list_pos_sales(
     return PosSalePage(
         items=list(db.scalars(stmt)),
         total=int(total),
+        total_value=float(total_value),
         limit=limit,
         offset=offset,
     )

@@ -111,6 +111,9 @@ export function SalesView({ shopId }: { shopId: string }) {
   const shopName = shops?.find((shop) => shop.id === shopId)?.name ?? "ShopKid";
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
+  const totalValue = data?.totalValue ?? 0;
+  const pageTotal = rows.reduce((sum, sale) => sum + sale.total, 0);
+  const pageItems = rows.reduce((sum, sale) => sum + sale.itemsCount, 0);
 
   const updateSale = useUpdatePosSale();
   const [editingSale, setEditingSale] = useState<PosSale | null>(null);
@@ -189,6 +192,23 @@ export function SalesView({ shopId }: { shopId: string }) {
 
   return (
     <div className="orders-view">
+      <div className="stat-row sales-summary">
+        <div className="stat">
+          <p className="muted small">Total sales value</p>
+          <p className="stat-value">{formatINR(totalValue)}</p>
+        </div>
+        <div className="stat">
+          <p className="muted small">Orders</p>
+          <p className="stat-value">{total}</p>
+        </div>
+        <div className="stat">
+          <p className="muted small">Period</p>
+          <p className="stat-value">
+            {from} → {to}
+          </p>
+        </div>
+      </div>
+
       <div className="filter-row">
         <div className="preset-chips">
           {PRESETS.map((item) => (
@@ -301,6 +321,17 @@ export function SalesView({ shopId }: { shopId: string }) {
                   </tr>
                 )}
               </tbody>
+              <tfoot>
+                <tr className="summary-row">
+                  <td colSpan={3}>
+                    Page total · {rows.length} order(s)
+                  </td>
+                  <td>{pageItems}</td>
+                  <td />
+                  <td className="right strong">{formatINR(pageTotal)}</td>
+                  <td colSpan={2} />
+                </tr>
+              </tfoot>
             </table>
           </div>
         )}
