@@ -164,15 +164,17 @@ flowchart LR
 
 ## Phase E — E‑commerce & marketplace  *(FR-EC-*, P0 Kidone / P1 external)*
 
+> **Status: E1 implemented** — public read APIs (`app/routers/storefront.py`, `app/schemas_storefront.py`) at `/api/v1/storefront/*`; new `apps/storefront` React app (Home, Listing with URL filters/sort/pagination, PDP, Shops, Shop profile, multi-shop cart preview). E2 cart is client-side only; E3/E4 next. Tests: `tests/test_storefront.py`.
+
 ### E1. Storefront read APIs  *(FR-EC-1, FR-EC-2)*
-- [ ] Public catalog API: search, category nav, filters (size/age, brand, price, occasion, color, availability)
-- [ ] PDP API: canonical + attribution + per‑variant availability + delivery/returns info
-- [ ] Build storefront app (from `planning-01-storefront.md` prototypes)
+- [x] Public catalog API: search, category nav, filters (size/age, brand, price, occasion, color, availability) — `GET /storefront/products` + `/facets`
+- [x] PDP API: canonical + attribution + per‑variant availability + delivery/returns info — `GET /storefront/products/{id}`
+- [x] Build storefront app (from `planning-01-storefront.md` prototypes) — `apps/storefront` (`nx serve storefront`, port 4400)
 
 ### E2. Cart & multi‑seller  *(FR-EC-3)*
-- [ ] `Cart`/`CartItem` with seller attribution
+- [~] `Cart`/`CartItem` with seller attribution — client-side persisted cart grouped by shop (`apps/storefront/src/app/cart.ts`); no server cart yet
 - [ ] Per‑seller shipping/delivery; block/redirect un‑shippable lines
-- [ ] Cart UI with split‑shipment disclosure
+- [~] Cart UI with split‑shipment disclosure — per-shop groups shown in `CartView`
 
 ### E3. Checkout & revalidation  *(FR-EC-4, FR-EC-5)*
 - [ ] Revalidate price + inventory immediately before payment

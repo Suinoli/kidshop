@@ -4,14 +4,16 @@
   "private": true,
   "description": "ShopKid marketplace — POS first (Nx monorepo)",
   "scripts": {
-    "start": "nx run-many -t serve -p pos seller",
+    "start": "nx run-many -t serve -p pos seller storefront",
     "start:pos": "nx serve pos",
     "start:seller": "nx serve seller",
+    "start:storefront": "nx serve storefront",
     "api:serve": "nx serve api",
     "api:seed": "nx seed api",
-    "build": "nx run-many -t build -p pos seller",
+    "build": "nx run-many -t build -p pos seller storefront",
     "build:pos": "nx build pos",
     "build:seller": "nx build seller",
+    "build:storefront": "nx build storefront",
     "test:api": "nx test api",
     "graph": "nx graph"
   },
