@@ -91,6 +91,9 @@ export function OrderView({
               ))}
               <div className="sf-checkout-totals">
                 <span>Subtotal {formatINR(group.subtotal)}</span>
+                {group.discount > 0 && (
+                  <span>Discount − {formatINR(group.discount)}</span>
+                )}
                 <span>Delivery {formatINR(group.deliveryFee)}</span>
                 <span>Tax {formatINR(group.tax)}</span>
               </div>
@@ -104,6 +107,14 @@ export function OrderView({
             <span className="sf-muted">Subtotal</span>
             <span>{formatINR(data.subtotal)}</span>
           </div>
+          {data.discount > 0 && (
+            <div>
+              <span className="sf-muted">
+                Discount{data.promotionCode ? ` (${data.promotionCode})` : ""}
+              </span>
+              <span>− {formatINR(data.discount)}</span>
+            </div>
+          )}
           <div>
             <span className="sf-muted">Delivery</span>
             <span>{formatINR(data.deliveryFee)}</span>

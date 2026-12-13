@@ -19,7 +19,7 @@ function newIdempotencyKey() {
 
 export function CheckoutView() {
   const lines = useStoreCart((state) => state.lines);
-  const clear = useStoreCart((state) => state.clear);
+  const clear = useStoreCart((state) => state.clearCart);
 
   const shops = [...new Set(lines.map((line) => line.shopId))];
   const [fulfilment, setFulfilment] = useState<Record<string, StoreFulfilmentMethod>>(
@@ -35,6 +35,8 @@ export function CheckoutView() {
     pincode: "",
   });
   const [error, setError] = useState("");
+  const [promoInput, setPromoInput] = useState("");
+  const [promoCode, setPromoCode] = useState("");
   const [idempotencyKey] = useState(newIdempotencyKey);
 
   const items = lines.map((line) => ({
@@ -48,8 +50,8 @@ export function CheckoutView() {
   }));
 
   const quoteQuery = useQuery({
-    queryKey: ["store-quote", items, groups],
-    queryFn: () => fetchStoreQuote(items, groups),
+    queryKey: ["store-quote", items, groups, promoCode],
+    queryFn: () => fetchStoreQuote(items, groups, promoCode || undefined),
     enabled: items.length > 0,
   });
 
@@ -60,6 +62,7 @@ export function CheckoutView() {
         groups,
         customer,
         idempotencyKey,
+        promoCode: promoCode || undefined,
       }),
     onSuccess: (order) => {
       clear();
@@ -201,6 +204,9 @@ export function CheckoutView() {
               ))}
               <div className="sf-checkout-totals">
                 <span>Subtotal {formatINR(group.subtotal)}</span>
+                {group.discount > 0 && (
+                  <span>Discount − {formatINR(group.discount)}</span>
+                )}
                 <span>Delivery {formatINR(group.deliveryFee)}</span>
                 <span>Tax {formatINR(group.tax)}</span>
                 <span className="sf-strong">{formatINR(group.total)}</span>
@@ -225,10 +231,33 @@ export function CheckoutView() {
 
         <aside className="sf-panel sf-checkout-summary">
           <h2>Payment summary</h2>
+          <div className="sf-promo-row">
+            <input
+              placeholder="Promo code"
+              value={promoInput}
+              onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+            />
+            <button
+              className="sf-btn ghost small"
+              type="button"
+              onClick={() => setPromoCode(promoInput.trim())}
+            >
+              Apply
+            </button>
+          </div>
+          {promoCode && !quote?.promotionCode && (
+            <p className="sf-muted small">Code “{promoCode}” is not applicable.</p>
+          )}
           <div>
             <span className="sf-muted">Subtotal</span>
             <span>{formatINR(quote?.subtotal ?? 0)}</span>
           </div>
+          {(quote?.discount ?? 0) > 0 && (
+            <div>
+              <span className="sf-muted">Discount ({quote?.promotionCode})</span>
+              <span>− {formatINR(quote?.discount ?? 0)}</span>
+            </div>
+          )}
           <div>
             <span className="sf-muted">Delivery</span>
             <span>{formatINR(quote?.deliveryFee ?? 0)}</span>

@@ -6,7 +6,7 @@ export function CartView() {
   const lines = useStoreCart((state) => state.lines);
   const setQty = useStoreCart((state) => state.setQty);
   const remove = useStoreCart((state) => state.remove);
-  const clear = useStoreCart((state) => state.clear);
+  const clear = useStoreCart((state) => state.clearCart);
 
   if (!lines.length) {
     return (
@@ -24,7 +24,7 @@ export function CartView() {
   }
 
   const groups = groupByShop(lines);
-  const grandTotal = lines.reduce((sum, line) => sum + line.price * line.qty, 0);
+  const grandTotal = lines.reduce((sum, line) => sum + line.lineTotal, 0);
 
   return (
     <div className="sf-page sf-cart">
@@ -37,7 +37,7 @@ export function CartView() {
 
       {groups.map((group) => {
         const subtotal = group.lines.reduce(
-          (sum, line) => sum + line.price * line.qty,
+          (sum, line) => sum + line.unitPrice * line.qty,
           0,
         );
         return (
@@ -52,27 +52,33 @@ export function CartView() {
               <span className="sf-muted">{formatINR(subtotal)}</span>
             </div>
             {group.lines.map((line) => (
-              <div className="sf-cart-line" key={line.key}>
+              <div className="sf-cart-line" key={line.itemId}>
                 <div className="sf-cart-thumb">
                   {line.image ? (
-                    <img src={line.image} alt={line.name} />
+                    <img src={line.image} alt={line.productName} />
                   ) : (
                     <span>👕</span>
                   )}
                 </div>
                 <div className="sf-cart-main">
-                  <p className="sf-strong">{line.name}</p>
+                  <p className="sf-strong">{line.productName}</p>
                   <p className="sf-muted small">
-                    Size {line.size} · {formatINR(line.price)}
+                    Size {line.size} · {formatINR(line.unitPrice)}
+                    {line.conflict ? " · stock changed" : ""}
                   </p>
                 </div>
                 <div className="sf-qty">
-                  <button onClick={() => setQty(line.key, line.qty - 1)}>−</button>
+                  <button onClick={() => void setQty(line.itemId, line.qty - 1)}>
+                    −
+                  </button>
                   <span>{line.qty}</span>
-                  <button onClick={() => setQty(line.key, line.qty + 1)}>+</button>
+                  <button onClick={() => void setQty(line.itemId, line.qty + 1)}>+</button>
                 </div>
-                <p className="sf-strong">{formatINR(line.price * line.qty)}</p>
-                <button className="sf-link danger" onClick={() => remove(line.key)}>
+                <p className="sf-strong">{formatINR(line.lineTotal)}</p>
+                <button
+                  className="sf-link danger"
+                  onClick={() => void remove(line.itemId)}
+                >
                   ✕
                 </button>
               </div>

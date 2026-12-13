@@ -1082,6 +1082,22 @@ select {
   font-size: 13px;
 }
 
+.sf-promo-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.sf-promo-row input {
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  text-transform: uppercase;
+  outline: none;
+}
+
 .sf-order {
   display: flex;
   flex-direction: column;

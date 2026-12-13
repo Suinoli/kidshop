@@ -38,15 +38,7 @@ export function ProductView({ id }: { id: number }) {
 
   const addToCart = () => {
     if (!variant || !variant.inStock) return;
-    add({
-      productId: data.id,
-      name: data.name,
-      price: variant.price,
-      image: data.image,
-      size: variant.size,
-      shopId: data.shop.id,
-      shopName: data.shop.name,
-    });
+    void add({ productId: data.id, size: variant.size, qty: 1 });
     setAdded(true);
     window.setTimeout(() => setAdded(false), 2000);
   };

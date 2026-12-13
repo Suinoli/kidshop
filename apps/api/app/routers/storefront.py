@@ -4,7 +4,9 @@ No authentication. Only customer-facing fields are exposed and only
 `is_online`, approved, sellable products are visible.
 """
 
+from datetime import date
 from decimal import Decimal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import func, or_, select, update
@@ -14,13 +16,21 @@ from app.db import get_db
 from app.models import (
     Product,
     ProductVariant,
+    Promotion,
     Shop,
+    StoreCart,
+    StoreCartItem,
     StoreOrder,
     StoreOrderEvent,
     StoreOrderLine,
     StoreSellerOrder,
 )
 from app.schemas_storefront import (
+    StoreCartGroupOut,
+    StoreCartItemIn,
+    StoreCartLineOut,
+    StoreCartOut,
+    StoreCartQtyIn,
     StoreCheckoutIn,
     StoreFacets,
     StoreHomeOut,
@@ -418,6 +428,28 @@ def search_suggest(q: str = Query("", max_length=120), db: Session = Depends(get
 # ------------------------- Checkout & orders (E2/E3/E4) -------------------------
 
 
+def _resolve_promotion(
+    db: Session, code: str | None, subtotal: Decimal
+) -> Promotion | None:
+    if not code:
+        return None
+    promo = db.scalar(
+        select(Promotion).where(func.lower(Promotion.code) == code.strip().lower())
+    )
+    if promo is None or promo.status != "active":
+        return None
+    today = date.today()
+    if promo.starts_at is not None and today < promo.starts_at:
+        return None
+    if promo.ends_at is not None and today > promo.ends_at:
+        return None
+    if subtotal < Decimal(promo.min_subtotal):
+        return None
+    if promo.max_uses is not None and promo.used_count >= promo.max_uses:
+        return None
+    return promo
+
+
 def _quote_groups(db: Session, payload: StoreCheckoutIn):
     """Revalidate price/stock and group lines per shop."""
     grouped: dict[str, dict] = {}
@@ -486,8 +518,6 @@ def _quote_groups(db: Session, payload: StoreCheckoutIn):
         ).quantize(MONEY)
         method = fulfilment_by_shop.get(shop_id, "delivery")
         delivery_fee = DELIVERY_FEE if method == "delivery" else Decimal("0")
-        tax = (subtotal * TAX_RATE).quantize(MONEY)
-        total = (subtotal + delivery_fee + tax).quantize(MONEY)
         groups.append(
             {
                 "shop": data["shop"],
@@ -495,14 +525,64 @@ def _quote_groups(db: Session, payload: StoreCheckoutIn):
                 "lines": data["lines"],
                 "subtotal": subtotal,
                 "delivery_fee": delivery_fee,
-                "tax": tax,
-                "total": total,
+                "discount": Decimal("0"),
+                "tax": Decimal("0"),
+                "total": Decimal("0"),
             }
         )
-    return groups, conflicts
+
+    grand_subtotal = sum((group["subtotal"] for group in groups), Decimal("0"))
+    promo = _resolve_promotion(db, payload.promo_code, grand_subtotal)
+    discount_total = Decimal("0")
+    group_discounts: dict[int, Decimal] = {}
+    if promo is not None:
+        eligible = [
+            group
+            for group in groups
+            if promo.shop_id is None or group["shop"].id == promo.shop_id
+        ]
+        eligible_subtotal = sum((group["subtotal"] for group in eligible), Decimal("0"))
+        if promo.discount_type == "percentage":
+            discount_total = (
+                eligible_subtotal * min(Decimal(promo.value), Decimal("100")) / 100
+            ).quantize(MONEY)
+        else:
+            discount_total = min(Decimal(promo.value), eligible_subtotal).quantize(
+                MONEY
+            )
+        remaining = discount_total
+        for index, group in enumerate(eligible):
+            if index == len(eligible) - 1:
+                share = remaining
+            elif eligible_subtotal:
+                share = (
+                    discount_total * group["subtotal"] / eligible_subtotal
+                ).quantize(MONEY)
+            else:
+                share = Decimal("0")
+            share = min(share, group["subtotal"])
+            remaining -= share
+            group_discounts[id(group)] = share
+
+    for group in groups:
+        discount = group_discounts.get(id(group), Decimal("0"))
+        tax = ((group["subtotal"] - discount) * TAX_RATE).quantize(MONEY)
+        total = (group["subtotal"] - discount + group["delivery_fee"] + tax).quantize(
+            MONEY
+        )
+        group["discount"] = discount
+        group["tax"] = tax
+        group["total"] = total
+
+    return groups, conflicts, promo, discount_total
 
 
-def _quote_out(groups: list[dict], conflicts: list[str]) -> StoreQuoteOut:
+def _quote_out(
+    groups: list[dict],
+    conflicts: list[str],
+    promo: Promotion | None,
+    discount_total: Decimal,
+) -> StoreQuoteOut:
     out_groups = []
     subtotal = delivery = tax = total = Decimal("0")
     for group in groups:
@@ -522,6 +602,7 @@ def _quote_out(groups: list[dict], conflicts: list[str]) -> StoreQuoteOut:
                 fulfilment=group["fulfilment"],
                 lines=[StoreQuoteLineOut(**line) for line in group["lines"]],
                 subtotal=float(group["subtotal"]),
+                discount=float(group["discount"]),
                 delivery_fee=float(group["delivery_fee"]),
                 tax=float(group["tax"]),
                 total=float(group["total"]),
@@ -530,9 +611,11 @@ def _quote_out(groups: list[dict], conflicts: list[str]) -> StoreQuoteOut:
     return StoreQuoteOut(
         groups=out_groups,
         subtotal=float(subtotal),
+        discount=float(discount_total),
         delivery_fee=float(delivery),
         tax=float(tax),
         total=float(total),
+        promotion_code=promo.code if promo else None,
         conflicts=conflicts,
     )
 
@@ -560,6 +643,7 @@ def _order_out(order: StoreOrder) -> StoreOrderOut:
                 fulfilment=seller_order.fulfilment,
                 status=seller_order.status,
                 subtotal=float(seller_order.subtotal),
+                discount=float(seller_order.discount),
                 delivery_fee=float(seller_order.delivery_fee),
                 tax=float(seller_order.tax),
                 total=float(seller_order.total),
@@ -590,6 +674,8 @@ def _order_out(order: StoreOrder) -> StoreOrderOut:
         status=order.status,
         payment_status=order.payment_status,
         subtotal=float(order.subtotal),
+        discount=float(order.discount),
+        promotion_code=order.promotion_code,
         delivery_fee=float(order.delivery_fee),
         tax=float(order.tax),
         total=float(order.total),
@@ -608,8 +694,8 @@ def _order_out(order: StoreOrder) -> StoreOrderOut:
 
 @router.post("/checkout/quote", response_model=StoreQuoteOut)
 def checkout_quote(payload: StoreCheckoutIn, db: Session = Depends(get_db)):
-    groups, conflicts = _quote_groups(db, payload)
-    return _quote_out(groups, conflicts)
+    groups, conflicts, promo, discount_total = _quote_groups(db, payload)
+    return _quote_out(groups, conflicts, promo, discount_total)
 
 
 @router.post("/checkout/place", response_model=StoreOrderOut, status_code=201)
@@ -629,7 +715,7 @@ def place_order(
     if existing is not None:
         return _order_out(existing)
 
-    groups, conflicts = _quote_groups(db, payload)
+    groups, conflicts, promo, discount_total = _quote_groups(db, payload)
     if conflicts or not groups:
         raise HTTPException(
             status_code=409,
@@ -651,9 +737,11 @@ def place_order(
         state=payload.customer.state.strip(),
         pincode=payload.customer.pincode.strip(),
         subtotal=subtotal,
+        discount=discount_total,
         delivery_fee=delivery_fee,
         tax=tax,
         total=total,
+        promotion_code=promo.code if promo else None,
         status="created",
         payment_status="pending",
         idempotency_key=idempotency_key,
@@ -678,6 +766,7 @@ def place_order(
                 fulfilment=group["fulfilment"],
                 status="created",
                 subtotal=group["subtotal"],
+                discount=group["discount"],
                 delivery_fee=group["delivery_fee"],
                 tax=group["tax"],
                 total=group["total"],
@@ -731,9 +820,207 @@ def place_order(
         db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    if promo is not None:
+        promo.used_count = (promo.used_count or 0) + 1
+
     db.commit()
     saved = db.scalar(_order_query().where(StoreOrder.id == order.id))
     return _order_out(saved)
+
+
+# ------------------------------- Server cart -------------------------------
+
+
+def _cart_out(db: Session, cart: StoreCart) -> StoreCartOut:
+    items = list(
+        db.scalars(
+            select(StoreCartItem)
+            .where(StoreCartItem.cart_id == cart.id)
+            .order_by(StoreCartItem.id)
+        )
+    )
+    grouped: dict[str, dict] = {}
+    for item in items:
+        product = db.scalar(
+            select(Product)
+            .where(Product.id == item.product_id)
+            .options(
+                selectinload(Product.variants),
+                selectinload(Product.images),
+                joinedload(Product.shop),
+            )
+        )
+        if product is None:
+            continue
+        variant = next(
+            (variant for variant in product.variants if variant.size == item.size),
+            None,
+        )
+        if variant is None and len(product.variants) == 1:
+            variant = product.variants[0]
+        available = max(int(variant.stock), 0) if variant else 0
+        unit_price = (
+            _money(variant.unit_price)
+            if variant is not None and Decimal(variant.unit_price) > 0
+            else _money(product.unit_price)
+        )
+        line_total = (unit_price * item.qty).quantize(MONEY)
+        data = grouped.setdefault(
+            product.shop_id,
+            {"shop": product.shop, "lines": [], "subtotal": Decimal("0")},
+        )
+        data["subtotal"] += line_total
+        data["lines"].append(
+            {
+                "item_id": item.id,
+                "product_id": product.id,
+                "variant_id": variant.id if variant else None,
+                "product_name": product.name,
+                "image": product.images[0].url if product.images else None,
+                "size": item.size,
+                "qty": item.qty,
+                "unit_price": unit_price,
+                "line_total": line_total,
+                "available": available,
+                "conflict": available < item.qty,
+            }
+        )
+
+    groups = []
+    subtotal = Decimal("0")
+    count = 0
+    for data in grouped.values():
+        shop = data["shop"]
+        subtotal += data["subtotal"]
+        count += sum(line["qty"] for line in data["lines"])
+        groups.append(
+            StoreCartGroupOut(
+                shop=StoreShopOut(
+                    id=shop.id,
+                    name=shop.name,
+                    area=shop.area,
+                    distance_km=float(shop.distance_km),
+                ),
+                lines=[StoreCartLineOut(**line) for line in data["lines"]],
+                subtotal=float(data["subtotal"]),
+            )
+        )
+    return StoreCartOut(
+        id=cart.id,
+        groups=groups,
+        subtotal=float(subtotal),
+        count=count,
+    )
+
+
+def _get_cart(db: Session, cart_id: str) -> StoreCart:
+    cart = db.get(StoreCart, cart_id)
+    if cart is None:
+        raise HTTPException(status_code=404, detail="Cart not found")
+    return cart
+
+
+@router.post("/cart", response_model=StoreCartOut, status_code=201)
+def create_cart(db: Session = Depends(get_db)):
+    cart = StoreCart(id=str(uuid4()))
+    db.add(cart)
+    db.commit()
+    db.refresh(cart)
+    return _cart_out(db, cart)
+
+
+@router.get("/cart/{cart_id}", response_model=StoreCartOut)
+def get_cart(cart_id: str, db: Session = Depends(get_db)):
+    return _cart_out(db, _get_cart(db, cart_id))
+
+
+@router.post("/cart/{cart_id}/items", response_model=StoreCartOut)
+def add_cart_item(
+    cart_id: str,
+    payload: StoreCartItemIn,
+    db: Session = Depends(get_db),
+):
+    cart = _get_cart(db, cart_id)
+    product = db.scalar(
+        select(Product)
+        .where(Product.id == payload.product_id)
+        .options(selectinload(Product.variants))
+    )
+    if (
+        product is None
+        or not product.is_online
+        or product.is_not_for_sale
+        or product.moderation_state != "approved"
+    ):
+        raise HTTPException(status_code=400, detail="Product is not available")
+
+    variant = next(
+        (variant for variant in product.variants if variant.size == payload.size),
+        None,
+    )
+    if variant is None and len(product.variants) == 1:
+        variant = product.variants[0]
+    if variant is None:
+        raise HTTPException(status_code=400, detail="Size not found for product")
+
+    existing = db.scalar(
+        select(StoreCartItem).where(
+            StoreCartItem.cart_id == cart.id,
+            StoreCartItem.product_id == product.id,
+            StoreCartItem.size == variant.size,
+        )
+    )
+    if existing is None:
+        db.add(
+            StoreCartItem(
+                cart_id=cart.id,
+                product_id=product.id,
+                size=variant.size,
+                qty=payload.qty,
+            )
+        )
+    else:
+        existing.qty += payload.qty
+    db.commit()
+    return _cart_out(db, cart)
+
+
+@router.patch("/cart/{cart_id}/items/{item_id}", response_model=StoreCartOut)
+def update_cart_item(
+    cart_id: str,
+    item_id: int,
+    payload: StoreCartQtyIn,
+    db: Session = Depends(get_db),
+):
+    cart = _get_cart(db, cart_id)
+    item = db.get(StoreCartItem, item_id)
+    if item is None or item.cart_id != cart.id:
+        raise HTTPException(status_code=404, detail="Cart item not found")
+    if payload.qty <= 0:
+        db.delete(item)
+    else:
+        item.qty = payload.qty
+    db.commit()
+    return _cart_out(db, cart)
+
+
+@router.delete("/cart/{cart_id}/items/{item_id}", response_model=StoreCartOut)
+def remove_cart_item(cart_id: str, item_id: int, db: Session = Depends(get_db)):
+    cart = _get_cart(db, cart_id)
+    item = db.get(StoreCartItem, item_id)
+    if item is not None and item.cart_id == cart.id:
+        db.delete(item)
+        db.commit()
+    return _cart_out(db, cart)
+
+
+@router.delete("/cart/{cart_id}", response_model=StoreCartOut)
+def clear_cart(cart_id: str, db: Session = Depends(get_db)):
+    cart = _get_cart(db, cart_id)
+    for item in list(cart.items):
+        db.delete(item)
+    db.commit()
+    return _cart_out(db, cart)
 
 
 @router.get("/orders", response_model=list[StoreOrderOut])

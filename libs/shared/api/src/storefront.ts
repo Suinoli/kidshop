@@ -342,6 +342,7 @@ export interface StoreQuoteGroup {
   fulfilment: StoreFulfilmentMethod;
   lines: StoreQuoteLine[];
   subtotal: number;
+  discount: number;
   deliveryFee: number;
   tax: number;
   total: number;
@@ -350,9 +351,11 @@ export interface StoreQuoteGroup {
 export interface StoreQuote {
   groups: StoreQuoteGroup[];
   subtotal: number;
+  discount: number;
   deliveryFee: number;
   tax: number;
   total: number;
+  promotionCode?: string | null;
   conflicts: string[];
 }
 
@@ -371,6 +374,7 @@ export interface StoreSellerOrder {
   fulfilment: StoreFulfilmentMethod;
   status: string;
   subtotal: number;
+  discount: number;
   deliveryFee: number;
   tax: number;
   total: number;
@@ -396,6 +400,8 @@ export interface StoreOrder {
   status: string;
   paymentStatus: string;
   subtotal: number;
+  discount: number;
+  promotionCode?: string | null;
   deliveryFee: number;
   tax: number;
   total: number;
@@ -420,6 +426,7 @@ interface ApiQuoteGroup {
   fulfilment: StoreFulfilmentMethod;
   lines: ApiQuoteLine[];
   subtotal: number;
+  discount: number;
   delivery_fee: number;
   tax: number;
   total: number;
@@ -427,9 +434,11 @@ interface ApiQuoteGroup {
 interface ApiQuote {
   groups: ApiQuoteGroup[];
   subtotal: number;
+  discount: number;
   delivery_fee: number;
   tax: number;
   total: number;
+  promotion_code: string | null;
   conflicts: string[];
 }
 interface ApiOrderLine {
@@ -446,6 +455,7 @@ interface ApiSellerOrder {
   fulfilment: StoreFulfilmentMethod;
   status: string;
   subtotal: number;
+  discount: number;
   delivery_fee: number;
   tax: number;
   total: number;
@@ -464,6 +474,8 @@ interface ApiOrder {
   status: string;
   payment_status: string;
   subtotal: number;
+  discount: number;
+  promotion_code: string | null;
   delivery_fee: number;
   tax: number;
   total: number;
@@ -488,6 +500,7 @@ function mapQuoteGroup(group: ApiQuoteGroup): StoreQuoteGroup {
       conflict: line.conflict,
     })),
     subtotal: group.subtotal,
+    discount: group.discount,
     deliveryFee: group.delivery_fee,
     tax: group.tax,
     total: group.total,
@@ -508,6 +521,8 @@ function mapOrder(order: ApiOrder): StoreOrder {
     status: order.status,
     paymentStatus: order.payment_status,
     subtotal: order.subtotal,
+    discount: order.discount,
+    promotionCode: order.promotion_code,
     deliveryFee: order.delivery_fee,
     tax: order.tax,
     total: order.total,
@@ -517,6 +532,7 @@ function mapOrder(order: ApiOrder): StoreOrder {
       fulfilment: group.fulfilment,
       status: group.status,
       subtotal: group.subtotal,
+      discount: group.discount,
       deliveryFee: group.delivery_fee,
       tax: group.tax,
       total: group.total,
@@ -558,17 +574,23 @@ function checkoutBody(
 export async function fetchStoreQuote(
   items: StoreCheckoutItem[],
   groups: StoreFulfilmentGroup[],
+  promoCode?: string,
 ): Promise<StoreQuote> {
   const data = await apiRequest<ApiQuote>("/storefront/checkout/quote", {
     method: "POST",
-    body: JSON.stringify(checkoutBody(items, groups)),
+    body: JSON.stringify({
+      ...checkoutBody(items, groups),
+      promo_code: promoCode || null,
+    }),
   });
   return {
     groups: data.groups.map(mapQuoteGroup),
     subtotal: data.subtotal,
+    discount: data.discount,
     deliveryFee: data.delivery_fee,
     tax: data.tax,
     total: data.total,
+    promotionCode: data.promotion_code,
     conflicts: data.conflicts,
   };
 }
@@ -578,12 +600,14 @@ export async function placeStoreOrder(input: {
   groups: StoreFulfilmentGroup[];
   customer: StoreCustomerInput;
   idempotencyKey: string;
+  promoCode?: string;
 }): Promise<StoreOrder> {
   const order = await apiRequest<ApiOrder>("/storefront/checkout/place", {
     method: "POST",
     headers: { "Idempotency-Key": input.idempotencyKey },
     body: JSON.stringify({
       ...checkoutBody(input.items, input.groups),
+      promo_code: input.promoCode || null,
       customer: {
         name: input.customer.name,
         phone: input.customer.phone,
@@ -617,4 +641,142 @@ export async function cancelStoreOrder(
     { method: "POST" },
   );
   return mapOrder(order);
+}
+
+/* ----------------------------- Server cart ----------------------------- */
+
+export interface StoreCartLine {
+  itemId: number;
+  productId: number;
+  variantId: number | null;
+  productName: string;
+  image?: string | null;
+  size: string;
+  qty: number;
+  unitPrice: number;
+  lineTotal: number;
+  available: number;
+  conflict: boolean;
+  shopId: string;
+  shopName: string;
+}
+
+export interface StoreCartGroup {
+  shop: StoreShop;
+  lines: StoreCartLine[];
+  subtotal: number;
+}
+
+export interface StoreCart {
+  id: string;
+  groups: StoreCartGroup[];
+  subtotal: number;
+  count: number;
+}
+
+interface ApiCartLine {
+  item_id: number;
+  product_id: number;
+  variant_id: number | null;
+  product_name: string;
+  image: string | null;
+  size: string;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+  available: number;
+  conflict: boolean;
+}
+interface ApiCartGroup {
+  shop: ApiStoreShop;
+  lines: ApiCartLine[];
+  subtotal: number;
+}
+interface ApiCart {
+  id: string;
+  groups: ApiCartGroup[];
+  subtotal: number;
+  count: number;
+}
+
+function mapCart(cart: ApiCart): StoreCart {
+  return {
+    id: cart.id,
+    subtotal: cart.subtotal,
+    count: cart.count,
+    groups: cart.groups.map((group) => ({
+      shop: mapShop(group.shop),
+      subtotal: group.subtotal,
+      lines: group.lines.map((line) => ({
+        itemId: line.item_id,
+        productId: line.product_id,
+        variantId: line.variant_id,
+        productName: line.product_name,
+        image: line.image,
+        size: line.size,
+        qty: line.qty,
+        unitPrice: line.unit_price,
+        lineTotal: line.line_total,
+        available: line.available,
+        conflict: line.conflict,
+        shopId: group.shop.id,
+        shopName: group.shop.name,
+      })),
+    })),
+  };
+}
+
+export async function createStoreCart(): Promise<StoreCart> {
+  const cart = await apiRequest<ApiCart>("/storefront/cart", { method: "POST" });
+  return mapCart(cart);
+}
+
+export async function fetchStoreCart(cartId: string): Promise<StoreCart> {
+  const cart = await apiRequest<ApiCart>(`/storefront/cart/${cartId}`);
+  return mapCart(cart);
+}
+
+export async function addStoreCartItem(
+  cartId: string,
+  item: { productId: number; size: string; qty?: number },
+): Promise<StoreCart> {
+  const cart = await apiRequest<ApiCart>(`/storefront/cart/${cartId}/items`, {
+    method: "POST",
+    body: JSON.stringify({
+      product_id: item.productId,
+      size: item.size,
+      qty: item.qty ?? 1,
+    }),
+  });
+  return mapCart(cart);
+}
+
+export async function updateStoreCartItem(
+  cartId: string,
+  itemId: number,
+  qty: number,
+): Promise<StoreCart> {
+  const cart = await apiRequest<ApiCart>(
+    `/storefront/cart/${cartId}/items/${itemId}`,
+    { method: "PATCH", body: JSON.stringify({ qty }) },
+  );
+  return mapCart(cart);
+}
+
+export async function removeStoreCartItem(
+  cartId: string,
+  itemId: number,
+): Promise<StoreCart> {
+  const cart = await apiRequest<ApiCart>(
+    `/storefront/cart/${cartId}/items/${itemId}`,
+    { method: "DELETE" },
+  );
+  return mapCart(cart);
+}
+
+export async function clearStoreCart(cartId: string): Promise<StoreCart> {
+  const cart = await apiRequest<ApiCart>(`/storefront/cart/${cartId}`, {
+    method: "DELETE",
+  });
+  return mapCart(cart);
 }

@@ -455,9 +455,11 @@ class StoreOrder(Base, TimestampMixin):
     state: Mapped[str] = mapped_column(String(120), default="")
     pincode: Mapped[str] = mapped_column(String(20), default="")
     subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    discount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     delivery_fee: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     tax: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     total: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    promotion_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # created | paid | cancelled | returned
     status: Mapped[str] = mapped_column(String(24), default="created", index=True)
     payment_status: Mapped[str] = mapped_column(String(24), default="pending")
@@ -489,6 +491,7 @@ class StoreSellerOrder(Base, TimestampMixin):
     fulfilment: Mapped[str] = mapped_column(String(16), default="delivery")
     status: Mapped[str] = mapped_column(String(24), default="created")
     subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    discount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     delivery_fee: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     tax: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     total: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
@@ -538,6 +541,60 @@ class StoreOrderEvent(Base):
     )
 
     order: Mapped[StoreOrder] = relationship(back_populates="events")
+
+
+class StoreCart(Base, TimestampMixin):
+    """Guest storefront cart keyed by an opaque client-held token."""
+
+    __tablename__ = "store_carts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+
+    items: Mapped[list["StoreCartItem"]] = relationship(
+        back_populates="cart", cascade="all, delete-orphan"
+    )
+
+
+class StoreCartItem(Base):
+    __tablename__ = "store_cart_items"
+    __table_args__ = (
+        UniqueConstraint("cart_id", "product_id", "size", name="uq_store_cart_line"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cart_id: Mapped[str] = mapped_column(
+        ForeignKey("store_carts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False
+    )
+    size: Mapped[str] = mapped_column(String(60), default="One Size")
+    qty: Mapped[int] = mapped_column(Integer, default=1)
+
+    cart: Mapped[StoreCart] = relationship(back_populates="items")
+
+
+class Promotion(Base, TimestampMixin):
+    """Checkout promotion code (percentage or fixed)."""
+
+    __tablename__ = "promotions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    discount_type: Mapped[str] = mapped_column(String(16), default="percentage")
+    value: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    min_subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    starts_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    ends_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    max_uses: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    used_count: Mapped[int] = mapped_column(Integer, default=0)
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    # NULL = platform-wide; otherwise scoped to one shop.
+    shop_id: Mapped[str | None] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=True, index=True
+    )
 
 
 # ---------------------------------------------------------------------------

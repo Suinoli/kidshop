@@ -1,58 +1,113 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import {
+  addStoreCartItem,
+  clearStoreCart,
+  createStoreCart,
+  fetchStoreCart,
+  removeStoreCartItem,
+  updateStoreCartItem,
+  type StoreCart,
+  type StoreCartLine,
+} from "@shopkid/api";
 
-export interface StoreCartLine {
-  key: string;
-  productId: number;
-  name: string;
-  price: number;
-  image?: string | null;
-  size: string;
-  shopId: string;
-  shopName: string;
-  qty: number;
-}
+export type { StoreCartLine };
 
 interface StoreCartState {
+  cartId: string | null;
   lines: StoreCartLine[];
-  add: (line: Omit<StoreCartLine, "key" | "qty">, qty?: number) => void;
-  setQty: (key: string, qty: number) => void;
-  remove: (key: string) => void;
-  clear: () => void;
+  subtotal: number;
+  busy: boolean;
+  hydrate: () => Promise<void>;
+  add: (input: { productId: number; size: string; qty?: number }) => Promise<void>;
+  setQty: (itemId: number, qty: number) => Promise<void>;
+  remove: (itemId: number) => Promise<void>;
+  clearCart: () => Promise<void>;
 }
 
-const keyFor = (productId: number, size: string) => `${productId}::${size}`;
+function flatten(cart: StoreCart): StoreCartLine[] {
+  return cart.groups.flatMap((group) => group.lines);
+}
+
+async function ensureCartId(
+  get: () => StoreCartState,
+  set: (partial: Partial<StoreCartState>) => void,
+): Promise<string> {
+  const current = get().cartId;
+  if (current) return current;
+  const cart = await createStoreCart();
+  set({ cartId: cart.id, lines: flatten(cart), subtotal: cart.subtotal });
+  return cart.id;
+}
 
 export const useStoreCart = create<StoreCartState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
+      cartId: null,
       lines: [],
-      add: (line, qty = 1) =>
-        set((state) => {
-          const key = keyFor(line.productId, line.size);
-          const existing = state.lines.find((item) => item.key === key);
-          if (existing) {
-            return {
-              lines: state.lines.map((item) =>
-                item.key === key ? { ...item, qty: item.qty + qty } : item,
-              ),
-            };
-          }
-          return {
-            lines: [{ ...line, key, qty: Math.max(1, qty) }, ...state.lines],
-          };
-        }),
-      setQty: (key, qty) =>
-        set((state) => ({
-          lines: state.lines
-            .map((item) => (item.key === key ? { ...item, qty: Math.max(0, qty) } : item))
-            .filter((item) => item.qty > 0),
-        })),
-      remove: (key) =>
-        set((state) => ({ lines: state.lines.filter((item) => item.key !== key) })),
-      clear: () => set({ lines: [] }),
+      subtotal: 0,
+      busy: false,
+
+      hydrate: async () => {
+        const cartId = get().cartId;
+        if (!cartId) return;
+        try {
+          const cart = await fetchStoreCart(cartId);
+          set({ lines: flatten(cart), subtotal: cart.subtotal });
+        } catch {
+          set({ cartId: null, lines: [], subtotal: 0 });
+        }
+      },
+
+      add: async (input) => {
+        set({ busy: true });
+        try {
+          const cartId = await ensureCartId(get, set);
+          const cart = await addStoreCartItem(cartId, input);
+          set({ lines: flatten(cart), subtotal: cart.subtotal });
+        } finally {
+          set({ busy: false });
+        }
+      },
+
+      setQty: async (itemId, qty) => {
+        const cartId = get().cartId;
+        if (!cartId) return;
+        set({ busy: true });
+        try {
+          const cart = await updateStoreCartItem(cartId, itemId, Math.max(0, qty));
+          set({ lines: flatten(cart), subtotal: cart.subtotal });
+        } finally {
+          set({ busy: false });
+        }
+      },
+
+      remove: async (itemId) => {
+        const cartId = get().cartId;
+        if (!cartId) return;
+        set({ busy: true });
+        try {
+          const cart = await removeStoreCartItem(cartId, itemId);
+          set({ lines: flatten(cart), subtotal: cart.subtotal });
+        } finally {
+          set({ busy: false });
+        }
+      },
+
+      clearCart: async () => {
+        const cartId = get().cartId;
+        if (!cartId) {
+          set({ lines: [], subtotal: 0 });
+          return;
+        }
+        const cart = await clearStoreCart(cartId);
+        set({ lines: flatten(cart), subtotal: cart.subtotal });
+      },
     }),
-    { name: "shopkid_storefront_cart" },
+    {
+      name: "shopkid_storefront_cart_v2",
+      partialize: (state) => ({ cartId: state.cartId }),
+    },
   ),
 );
 
@@ -61,7 +116,10 @@ export function cartCount(lines: StoreCartLine[]) {
 }
 
 export function groupByShop(lines: StoreCartLine[]) {
-  const groups = new Map<string, { shopId: string; shopName: string; lines: StoreCartLine[] }>();
+  const groups = new Map<
+    string,
+    { shopId: string; shopName: string; lines: StoreCartLine[] }
+  >();
   for (const line of lines) {
     const group = groups.get(line.shopId) ?? {
       shopId: line.shopId,

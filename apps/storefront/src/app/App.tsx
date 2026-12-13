@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useStoreCart, cartCount } from "./cart";
 import { navigate, parseLocation, useLocation } from "./router";
 import { CartView } from "./views/CartView";
@@ -28,7 +28,12 @@ export default function App() {
   const location = useLocation();
   const { pathname, searchParams } = parseLocation(location);
   const lines = useStoreCart((state) => state.lines);
+  const hydrate = useStoreCart((state) => state.hydrate);
   const count = cartCount(lines);
+
+  useEffect(() => {
+    void hydrate();
+  }, [hydrate]);
 
   let content: ReactNode;
   const productMatch = pathname.match(/^\/product\/(\d+)$/);

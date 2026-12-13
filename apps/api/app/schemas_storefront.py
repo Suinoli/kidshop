@@ -4,10 +4,10 @@ These are deliberately separate from the seller/POS schemas so the public API
 only exposes customer-facing fields.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StoreShopOut(BaseModel):
@@ -108,6 +108,74 @@ class StoreFulfilmentIn(BaseModel):
 class StoreCheckoutIn(BaseModel):
     items: list[StoreCheckoutItemIn] = Field(min_length=1)
     groups: list[StoreFulfilmentIn] = Field(default_factory=list)
+    promo_code: str | None = Field(default=None, max_length=32)
+
+
+class StoreCartItemIn(BaseModel):
+    product_id: int
+    size: str = Field(default="One Size", max_length=60)
+    qty: int = Field(default=1, ge=1)
+
+
+class StoreCartQtyIn(BaseModel):
+    qty: int = Field(ge=0)
+
+
+class StoreCartLineOut(BaseModel):
+    item_id: int
+    product_id: int
+    variant_id: int | None
+    product_name: str
+    image: str | None = None
+    size: str
+    qty: int
+    unit_price: float
+    line_total: float
+    available: int
+    conflict: bool = False
+
+
+class StoreCartGroupOut(BaseModel):
+    shop: StoreShopOut
+    lines: list[StoreCartLineOut] = []
+    subtotal: float
+
+
+class StoreCartOut(BaseModel):
+    id: str
+    groups: list[StoreCartGroupOut] = []
+    subtotal: float = 0
+    count: int = 0
+
+
+class PromotionIn(BaseModel):
+    code: str = Field(min_length=2, max_length=32)
+    description: str = Field(default="", max_length=255)
+    discount_type: Literal["percentage", "fixed"] = "percentage"
+    value: float = Field(ge=0)
+    min_subtotal: float = Field(default=0, ge=0)
+    starts_at: date | None = None
+    ends_at: date | None = None
+    max_uses: int | None = Field(default=None, ge=0)
+    status: Literal["active", "inactive"] = "active"
+    shop_id: str | None = None
+
+
+class PromotionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    code: str
+    description: str
+    discount_type: str
+    value: float
+    min_subtotal: float
+    starts_at: date | None
+    ends_at: date | None
+    max_uses: int | None
+    used_count: int
+    priority: int
+    status: str
+    shop_id: str | None
 
 
 class StoreCustomerIn(BaseModel):
@@ -141,6 +209,7 @@ class StoreQuoteGroupOut(BaseModel):
     fulfilment: str
     lines: list[StoreQuoteLineOut] = []
     subtotal: float
+    discount: float = 0
     delivery_fee: float
     tax: float
     total: float
@@ -149,9 +218,11 @@ class StoreQuoteGroupOut(BaseModel):
 class StoreQuoteOut(BaseModel):
     groups: list[StoreQuoteGroupOut] = []
     subtotal: float = 0
+    discount: float = 0
     delivery_fee: float = 0
     tax: float = 0
     total: float = 0
+    promotion_code: str | None = None
     conflicts: list[str] = []
 
 
@@ -170,6 +241,7 @@ class StoreSellerOrderOut(BaseModel):
     fulfilment: str
     status: str
     subtotal: float
+    discount: float = 0
     delivery_fee: float
     tax: float
     total: float
@@ -195,6 +267,8 @@ class StoreOrderOut(BaseModel):
     status: str
     payment_status: str
     subtotal: float
+    discount: float = 0
+    promotion_code: str | None = None
     delivery_fee: float
     tax: float
     total: float
