@@ -17,9 +17,11 @@ from app.routers import (
     pos_sales,
     pos_settings,
     products,
+    promotions,
     sellers,
     shops,
     staff,
+    storefront,
 )
 from app.schema_sync import ensure_schema
 from app.seed import seed_database
@@ -63,6 +65,8 @@ app.include_router(assisted_orders.router, prefix=api_prefix)
 app.include_router(pos_sales.router, prefix=api_prefix)
 app.include_router(pos_returns.router, prefix=api_prefix)
 app.include_router(pos_settings.router, prefix=api_prefix)
+app.include_router(storefront.router, prefix=api_prefix)
+app.include_router(promotions.router, prefix=api_prefix)
 app.include_router(ops.router, prefix=api_prefix)
 app.include_router(sellers.router, prefix=api_prefix)
 app.include_router(catalog.router, prefix=api_prefix)

@@ -164,23 +164,25 @@ flowchart LR
 
 ## Phase E — E‑commerce & marketplace  *(FR-EC-*, P0 Kidone / P1 external)*
 
+> **Status: E1 + E2/E3 core implemented** — public read APIs (`app/routers/storefront.py`, `app/schemas_storefront.py`) at `/api/v1/storefront/*`; new `apps/storefront` React app (Home, Listing with URL filters/sort/pagination, PDP, Shops, Shop profile, server-backed multi-shop cart, checkout with per-shop fulfilment + promo codes, order confirmation + cancel). Checkout quote/place revalidate stock/price; `place` requires `Idempotency-Key`; guest order lookup by phone. Orders live in `store_orders` / `store_seller_orders` / `store_order_lines` / `store_order_events` (migration `j9e0f1a2b3c4`); server cart + promotions in migration `k1e2f3a4b5c6`. Tests: `tests/test_storefront.py`, `tests/test_storefront_checkout.py`, `tests/test_storefront_cart_promotions.py`. Full order state machine + seller listing sync + promotion stacking UI remain.
+
 ### E1. Storefront read APIs  *(FR-EC-1, FR-EC-2)*
-- [ ] Public catalog API: search, category nav, filters (size/age, brand, price, occasion, color, availability)
-- [ ] PDP API: canonical + attribution + per‑variant availability + delivery/returns info
-- [ ] Build storefront app (from `planning-01-storefront.md` prototypes)
+- [x] Public catalog API: search, category nav, filters (size/age, brand, price, occasion, color, availability) — `GET /storefront/products` + `/facets`
+- [x] PDP API: canonical + attribution + per‑variant availability + delivery/returns info — `GET /storefront/products/{id}`
+- [x] Build storefront app (from `planning-01-storefront.md` prototypes) — `apps/storefront` (`nx serve storefront`, port 4400)
 
 ### E2. Cart & multi‑seller  *(FR-EC-3)*
-- [ ] `Cart`/`CartItem` with seller attribution
-- [ ] Per‑seller shipping/delivery; block/redirect un‑shippable lines
-- [ ] Cart UI with split‑shipment disclosure
+- [x] `Cart`/`CartItem` with seller attribution — server `store_carts` / `store_cart_items` + `/storefront/cart/*`; storefront cart is server-backed
+- [~] Per‑seller shipping/delivery; block/redirect un‑shippable lines — per-shop delivery/pickup + ₹49 delivery fee in quote/place; addressability validation pending
+- [x] Cart UI with split‑shipment disclosure — per-shop groups in `CartView` and checkout
 
 ### E3. Checkout & revalidation  *(FR-EC-4, FR-EC-5)*
-- [ ] Revalidate price + inventory immediately before payment
-- [ ] Conflict UI (accept‑update / remove)
-- [ ] `Promotion` model + priority rules + role gating (payment gateway integration TBD)
+- [x] Revalidate price + inventory immediately before payment — `POST /storefront/checkout/quote`; `place` re-runs validation and blocks on conflict
+- [x] Conflict UI (accept‑update / remove) — conflicts surfaced in checkout, place disabled, link back to cart
+- [~] `Promotion` model + priority rules + role gating — `promotions` table, `POST /promotions` (settings.manage/products.manage), checkout promo code with date/min-subtotal/usage checks and per-shop discount distribution; multi-code priority stacking UI pending
 
 ### E4. Order lifecycle & listing status  *(FR-EC-6, FR-EC-7)*
-- [ ] Create `Order` on checkout; state machine with allowed transitions + audit
+- [~] Create `Order` on checkout; state machine with allowed transitions + audit — `StoreOrder` + per-shop groups created with `order.created` event; `POST /orders/{ref}/cancel` releases stock and records `order.cancelled`; full transition matrix pending
 - [ ] Seller per‑listing status surface (draft/published/rejected/error)
 - [ ] Sync SLA placeholder (numeric TBD)
 
