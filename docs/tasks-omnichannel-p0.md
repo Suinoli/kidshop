@@ -164,31 +164,36 @@ flowchart LR
 
 ## Phase E — E‑commerce & marketplace  *(FR-EC-*, P0 Kidone / P1 external)*
 
+> **Status: E1 + E2/E3 core + E4 lifecycle + E5 channel framework implemented** — public read APIs (`app/routers/storefront.py`, `app/schemas_storefront.py`) at `/api/v1/storefront/*`; new `apps/storefront` React app (Home, Listing with URL filters/sort/pagination, PDP, Shops, Shop profile, server-backed multi-shop cart, checkout with per-shop fulfilment + promo codes, order confirmation + cancel). Checkout quote/place revalidate stock/price; `place` requires `Idempotency-Key`; guest order lookup by phone. Orders live in `store_orders` / `store_seller_orders` / `store_order_lines` / `store_order_events` (migration `j9e0f1a2b3c4`); server cart + promotions in migration `k1e2f3a4b5c6`. Tests: `tests/test_storefront.py`, `tests/test_storefront_checkout.py`, `tests/test_storefront_cart_promotions.py`. Full order state machine + seller listing sync + promotion stacking UI remain.
+
 ### E1. Storefront read APIs  *(FR-EC-1, FR-EC-2)*
-- [ ] Public catalog API: search, category nav, filters (size/age, brand, price, occasion, color, availability)
-- [ ] PDP API: canonical + attribution + per‑variant availability + delivery/returns info
-- [ ] Build storefront app (from `planning-01-storefront.md` prototypes)
+- [x] Public catalog API: search, category nav, filters (size/age, brand, price, occasion, color, availability) — `GET /storefront/products` + `/facets`
+- [x] PDP API: canonical + attribution + per‑variant availability + delivery/returns info — `GET /storefront/products/{id}`
+- [x] Build storefront app (from `planning-01-storefront.md` prototypes) — `apps/storefront` (`nx serve storefront`, port 4400)
 
 ### E2. Cart & multi‑seller  *(FR-EC-3)*
-- [ ] `Cart`/`CartItem` with seller attribution
-- [ ] Per‑seller shipping/delivery; block/redirect un‑shippable lines
-- [ ] Cart UI with split‑shipment disclosure
+- [x] `Cart`/`CartItem` with seller attribution — server `store_carts` / `store_cart_items` + `/storefront/cart/*`; storefront cart is server-backed
+- [~] Per‑seller shipping/delivery; block/redirect un‑shippable lines — per-shop delivery/pickup + ₹49 delivery fee in quote/place; addressability validation pending
+- [x] Cart UI with split‑shipment disclosure — per-shop groups in `CartView` and checkout
 
 ### E3. Checkout & revalidation  *(FR-EC-4, FR-EC-5)*
-- [ ] Revalidate price + inventory immediately before payment
-- [ ] Conflict UI (accept‑update / remove)
-- [ ] `Promotion` model + priority rules + role gating (payment gateway integration TBD)
+- [x] Revalidate price + inventory immediately before payment — `POST /storefront/checkout/quote`; `place` re-runs validation and blocks on conflict
+- [x] Conflict UI (accept‑update / remove) — conflicts surfaced in checkout, place disabled, link back to cart
+- [~] `Promotion` model + priority rules + role gating — `promotions` table, `POST /promotions` (settings.manage/products.manage), checkout promo code with date/min-subtotal/usage checks and per-shop discount distribution; multi-code priority stacking UI pending
 
 ### E4. Order lifecycle & listing status  *(FR-EC-6, FR-EC-7)*
-- [ ] Create `Order` on checkout; state machine with allowed transitions + audit
-- [ ] Seller per‑listing status surface (draft/published/rejected/error)
+- [x] Create `Order` on checkout; state machine with allowed transitions + audit — `POST /storefront/orders/{ref}/transition` enforces created→paid→reserved→picked→shipped→delivered→returned→refunded, plus cancel; each move writes an `order.*` event; guest cancel releases stock
+- [~] Seller per‑listing status surface (draft/published/rejected/error) — `ProductUpdate.status` + product editor select; non-active listings excluded from storefront; dedicated listing health/sync UI pending
 - [ ] Sync SLA placeholder (numeric TBD)
 
-### E5. External channels  *(FR-EC-8, P1, TBD)*
-- [ ] Channel connection framework behind feature flags (Amazon/Flipkart/Myntra)
-- [ ] Listing publish + error/sync status (only after API/partner approval)
+> Also added in this slice: per-shop **categories** and **tags** (`/categories`, `/tags`, product editor), and the shop setting **Hide out-of-stock products online** (`pos_settings.hide_out_of_stock_online`, enforced by all storefront queries).
 
-**Exit criteria:** shopper can search → PDP → cart → checkout with revalidation → order created; multi‑seller disclosure shown.
+### E5. External channels  *(FR-EC-8, P1, TBD)*
+- [x] Channel connection framework behind feature flags (Amazon/Flipkart/Myntra) — `channel_connections` / `channel_sync_logs` (migration `m3a4b5c6d7e8`); `/channels` overview, connect/disconnect, simulated health check; all writes return 403 unless `external_channels` **and** `channel.<name>` flags are enabled (`PATCH /ops/feature-flags/{key}`)
+- [x] Listing publish + error/sync status (only after API/partner approval) — `POST /channels/listings/{product_id}/{channel}/publish|unpublish`, `POST /channels/{channel}/resync`, `GET /channels/listings|sync-logs`; publishing reuses the Kidone validation gate, records `external_listing_id` + timestamps, and stores failures as `status='error'` with a sync-log entry. No marketplace API calls are made until partner access is approved — `services/channels.py` is the single adapter seam.
+- [x] Seller UI: **Channels** view (`apps/seller`) with per-marketplace cards, flag state, health check, resync, listing table and sync history.
+
+**Exit criteria:** shopper can search → PDP → cart → checkout with revalidation → order created; multi‑seller disclosure shown. ✅ Channel framework is flag-gated and adapter-ready for P1 partner access.
 
 ---
 

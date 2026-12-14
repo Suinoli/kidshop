@@ -12,6 +12,7 @@ from app.models import (
     Employee,
     PosSale,
     PosSaleLine,
+    PosSetting,
     Product,
     ProductVariant,
     SalesTarget,
@@ -73,6 +74,9 @@ def _prepare_lines(
         size = (item.size or "One Size").strip() or "One Size"
         variant_id: int | None = None
         stock_qty = 0
+        # Catalogue lines carry the product's own tax rate; custom/ad-hoc lines
+        # are untaxed.
+        tax_percent = Decimal("0")
 
         if item.product_id is None:
             name = (item.product_name or "").strip()
@@ -103,10 +107,18 @@ def _prepare_lines(
 
             name = product.name
             variant_id = variant.id
+            tax_percent = Decimal(str(product.tax_percent or 0))
+            # Price basis is the MRP: variant MRP overrides product MRP, which
+            # falls back to the product unit price when neither is set.
+            default_price = product.unit_price
+            if variant.mrp is not None and variant.mrp > 0:
+                default_price = variant.mrp
+            elif product.mrp is not None and product.mrp > 0:
+                default_price = product.mrp
             unit_price = (
                 _money(item.unit_price)
                 if item.unit_price is not None
-                else _money(product.unit_price)
+                else _money(default_price)
             )
 
             if apply_stock:
@@ -156,6 +168,7 @@ def _prepare_lines(
                 "size": size,
                 "qty": item.qty,
                 "unit_price": unit_price,
+                "tax_percent": tax_percent,
                 "discount_type": item.discount_type,
                 "discount_value": _money(item.discount_value),
                 "discount": line_discount,
@@ -167,19 +180,49 @@ def _prepare_lines(
     return prepared, subtotal.quantize(MONEY), location_id
 
 
-def _sale_totals(payload: PosSaleCreate, subtotal: Decimal) -> tuple:
+def _sale_tax_inclusive(db: Session, shop_id: str) -> bool:
+    setting = db.scalar(select(PosSetting).where(PosSetting.shop_id == shop_id))
+    return True if setting is None else bool(setting.tax_inclusive)
+
+
+def _tax_for_lines(
+    prepared: list[dict], subtotal: Decimal, discounted: Decimal, tax_inclusive: bool
+) -> Decimal:
+    """Compute tax across lines with their own rates."""
+    tax = Decimal("0")
+    if subtotal > 0 and discounted > 0:
+        ratio = discounted / subtotal
+        for line in prepared:
+            rate = Decimal(str(max(line.get("tax_percent", 0), 0)))
+            if rate <= 0:
+                continue
+            base = line["line_total"] * ratio
+            if tax_inclusive:
+                tax += base * rate / (Decimal("100") + rate)
+            else:
+                tax += base * rate / Decimal("100")
+    return tax.quantize(MONEY)
+
+
+def _sale_totals(
+    payload: PosSaleCreate,
+    prepared: list[dict],
+    subtotal: Decimal,
+    tax_inclusive: bool = True,
+) -> tuple:
     discount_value = _money(
         payload.discount_value
         if payload.discount_value is not None
         else payload.discount
     )
     discount = _discount_for(payload.discount_type, discount_value, subtotal)
-    tax = (
-        (subtotal - discount)
-        * Decimal(str(max(payload.tax_percent, 0)))
-        / Decimal("100")
-    ).quantize(MONEY)
-    total = (subtotal - discount + tax).quantize(MONEY)
+    discounted = (subtotal - discount).quantize(MONEY)
+
+    # Allocate the order-level discount proportionally across lines, then tax
+    # each line with its own product rate. When tax is inclusive the line total
+    # already contains tax, so the tax component is extracted from it.
+    tax = _tax_for_lines(prepared, subtotal, discounted, tax_inclusive)
+    total = discounted if tax_inclusive else (discounted + tax).quantize(MONEY)
     return discount_value, discount, tax, total
 
 
@@ -243,7 +286,9 @@ def create_pos_sale(
             payload.items,
             apply_stock=not is_draft,
         )
-        discount_value, discount, tax, total = _sale_totals(payload, subtotal)
+        discount_value, discount, tax, total = _sale_totals(
+            payload, prepared, subtotal, _sale_tax_inclusive(db, employee.shop_id)
+        )
         if is_draft:
             payments, payment_method = [], payload.payment_method
         else:
@@ -296,7 +341,12 @@ def create_pos_sale(
     sale.reference = f"POS-{1000 + sale.id}"
 
     for line in prepared:
-        db.add(PosSaleLine(sale_id=sale.id, **line))
+        db.add(
+            PosSaleLine(
+                sale_id=sale.id,
+                **{k: v for k, v in line.items() if k != "tax_percent"},
+            )
+        )
 
     db.commit()
     db.refresh(sale)
@@ -337,7 +387,9 @@ def update_pos_sale(
             payload.items,
             apply_stock=(new_status == "completed"),
         )
-        discount_value, discount, tax, total = _sale_totals(payload, subtotal)
+        discount_value, discount, tax, total = _sale_totals(
+            payload, prepared, subtotal, _sale_tax_inclusive(db, employee.shop_id)
+        )
         if new_status == "draft":
             payments, payment_method = [], payload.payment_method
         else:
@@ -408,7 +460,9 @@ def update_pos_sale(
         sale.sales_employee_id = payload.sales_employee_id or sale.sales_employee_id
 
         for line in prepared:
-            sale.lines.append(PosSaleLine(**line))
+            sale.lines.append(
+                PosSaleLine(**{k: v for k, v in line.items() if k != "tax_percent"})
+            )
     except HTTPException:
         db.rollback()
         raise

@@ -30,7 +30,11 @@ import {
   fetchCrossStoreAvailability,
   fetchCustomerSummary,
   fetchCustomers,
+  fetchCategories,
   fetchManagedProducts,
+  fetchTags,
+  createCategory,
+  createTag,
   fetchPosReturns,
   fetchPosSales,
   fetchPosSettings,
@@ -59,8 +63,22 @@ import {
   adjustStock,
   backfillInventory,
   registerSeller,
+  fetchChannels,
+  saveChannelConnection,
+  disconnectChannel,
+  checkChannelHealth,
+  fetchChannelListings,
+  publishChannelListing,
+  unpublishChannelListing,
+  fetchChannelSyncLogs,
+  resyncChannel,
+  type ChannelConnectionInput,
+  type ChannelConnection,
+  type ChannelListing,
   type CreatePosSaleInput,
   type ImportReport,
+  type ProductCategory,
+  type ProductTag,
   type PosReturnInput,
   type PosReturnRecord,
   type PosSetting,
@@ -104,6 +122,12 @@ export const queryKeys = {
     ["team-summary", shopId, period] as const,
   posSettings: (shopId: string) => ["pos-settings", shopId] as const,
   posReturns: (shopId: string) => ["pos-returns", shopId] as const,
+  categories: (shopId: string) => ["categories", shopId] as const,
+  tags: (shopId: string) => ["tags", shopId] as const,
+  channels: ["channels"] as const,
+  channelListings: (channel = "", status = "") =>
+    ["channel-listings", channel, status] as const,
+  channelSyncLogs: (channel = "") => ["channel-sync-logs", channel] as const,
 };
 
 export function useShops() {
@@ -304,14 +328,71 @@ export function usePosSettings(shopId: string) {
 export function useUpdatePosSettings(): UseMutationResult<
   PosSetting,
   Error,
-  { shopId: string; allowCashRefund: boolean }
+  {
+    shopId: string;
+    allowCashRefund: boolean;
+    hideOutOfStockOnline: boolean;
+    taxInclusive: boolean;
+  }
 > {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ shopId, allowCashRefund }) =>
-      updatePosSettings(shopId, allowCashRefund),
+    mutationFn: ({
+      shopId,
+      allowCashRefund,
+      hideOutOfStockOnline,
+      taxInclusive,
+    }) =>
+      updatePosSettings(
+        shopId,
+        allowCashRefund,
+        hideOutOfStockOnline,
+        taxInclusive,
+      ),
     onSuccess: (setting) =>
       queryClient.invalidateQueries({ queryKey: queryKeys.posSettings(setting.shopId) }),
+  });
+}
+
+export function useCategories(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.categories(shopId),
+    queryFn: () => fetchCategories(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCreateCategory(): UseMutationResult<
+  ProductCategory,
+  Error,
+  { shopId: string; name: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, name }) => createCategory(shopId, name),
+    onSuccess: (category) =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.categories(category.shopId) }),
+  });
+}
+
+export function useTags(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.tags(shopId),
+    queryFn: () => fetchTags(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCreateTag(): UseMutationResult<
+  ProductTag,
+  Error,
+  { shopId: string; name: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, name }) => createTag(shopId, name),
+    onSuccess: (tag) =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.tags(tag.shopId) }),
   });
 }
 
@@ -548,4 +629,108 @@ export function useRegisterSeller(): UseMutationResult<
   RegisterSellerInput
 > {
   return useMutation({ mutationFn: registerSeller });
+}
+
+/* -------------------------- External channels (E5) ------------------------- */
+
+function invalidateChannel(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ["channels"] });
+  queryClient.invalidateQueries({ queryKey: ["channel-listings"] });
+  queryClient.invalidateQueries({ queryKey: ["channel-sync-logs"] });
+}
+
+export function useChannels() {
+  return useQuery({ queryKey: queryKeys.channels, queryFn: fetchChannels });
+}
+
+export function useSaveChannelConnection(): UseMutationResult<
+  ChannelConnection,
+  Error,
+  { channel: string; input: ChannelConnectionInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ channel, input }) => saveChannelConnection(channel, input),
+    onSuccess: () => invalidateChannel(queryClient),
+  });
+}
+
+export function useDisconnectChannel(): UseMutationResult<
+  ChannelConnection,
+  Error,
+  string
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: disconnectChannel,
+    onSuccess: () => invalidateChannel(queryClient),
+  });
+}
+
+export function useChannelHealth(): UseMutationResult<
+  ChannelConnection,
+  Error,
+  string
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: checkChannelHealth,
+    onSuccess: () => invalidateChannel(queryClient),
+  });
+}
+
+export function useChannelListings(channel = "", status = "") {
+  return useQuery({
+    queryKey: queryKeys.channelListings(channel, status),
+    queryFn: () =>
+      fetchChannelListings({
+        channel: channel || undefined,
+        status: status || undefined,
+      }),
+  });
+}
+
+export function usePublishChannelListing(): UseMutationResult<
+  ChannelListing,
+  Error,
+  { productId: number; channel: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId, channel }) =>
+      publishChannelListing(productId, channel),
+    onSuccess: () => invalidateChannel(queryClient),
+  });
+}
+
+export function useUnpublishChannelListing(): UseMutationResult<
+  ChannelListing,
+  Error,
+  { productId: number; channel: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId, channel }) =>
+      unpublishChannelListing(productId, channel),
+    onSuccess: () => invalidateChannel(queryClient),
+  });
+}
+
+export function useResyncChannel(): UseMutationResult<
+  { published: number; failed: number },
+  Error,
+  string
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: resyncChannel,
+    onSuccess: () => invalidateChannel(queryClient),
+  });
+}
+
+export function useChannelSyncLogs(channel = "") {
+  return useQuery({
+    queryKey: queryKeys.channelSyncLogs(channel),
+    queryFn: () => fetchChannelSyncLogs(channel || undefined),
+  });
 }

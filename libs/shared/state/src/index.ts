@@ -30,6 +30,8 @@ export interface CartLine {
   productId: string;
   name: string;
   price: number;
+  /** Per-product tax rate (%) applied to this line. */
+  taxPercent: number;
   size: string;
   qty: number;
   stock: number;
@@ -91,10 +93,12 @@ export const useCartStore = create<CartState>((set) => ({
   addItem: (product, size) =>
     set((state) => {
       const chosenSize = size ?? product.sizes[0];
+      const variant = product.variants.find((v) => v.size === chosenSize);
       // Out-of-stock items are still allowed on the bill; the API records the
       // line with allowOversell and leaves stock at zero.
-      const variantStock =
-        product.variants.find((v) => v.size === chosenSize)?.stock ?? product.stock;
+      const variantStock = variant?.stock ?? product.stock;
+      // Sell at the variant MRP, falling back to the product MRP, then price.
+      const price = variant?.mrp ?? product.mrp ?? product.price;
 
       const existing = state.lines.find(
         (l) => l.productId === product.id && l.size === chosenSize,
@@ -114,7 +118,8 @@ export const useCartStore = create<CartState>((set) => ({
           {
             productId: product.id,
             name: product.name,
-            price: product.price,
+            price,
+            taxPercent: product.taxPercent ?? 0,
             size: chosenSize,
             qty: 1,
             stock: variantStock,
@@ -138,6 +143,7 @@ export const useCartStore = create<CartState>((set) => ({
             productId,
             name: trimmed,
             price,
+            taxPercent: 0,
             size: "Custom",
             qty: Math.max(1, qty),
             stock: Math.max(1, qty),
@@ -206,6 +212,7 @@ export function cartTotals(
   lines: CartLine[],
   discountValue: number,
   discountType: DiscountType = "fixed",
+  taxInclusive = true,
 ) {
   // Per-line discounts first, then the order-level discount on the net total.
   const gross = lines.reduce((n, l) => n + l.price * l.qty, 0);
@@ -215,8 +222,25 @@ export function cartTotals(
   const requested =
     discountType === "percentage" ? (subtotal * Math.min(raw, 100)) / 100 : raw;
   const cappedDiscount = Math.round(Math.min(requested, subtotal) * 100) / 100;
-  const tax = Math.round((subtotal - cappedDiscount) * 0.05 * 100) / 100;
-  const total = Math.round((subtotal - cappedDiscount + tax) * 100) / 100;
+  const discountedSubtotal = Math.max(0, subtotal - cappedDiscount);
+
+  // Allocate the order-level discount proportionally across lines and tax each
+  // line at its own product rate. Inclusive pricing embeds tax inside the MRP,
+  // so the total is the discounted subtotal (tax is extracted, not added).
+  let tax = 0;
+  if (subtotal > 0 && discountedSubtotal > 0) {
+    const ratio = discountedSubtotal / subtotal;
+    for (const line of lines) {
+      const rate = Math.max(0, line.taxPercent || 0);
+      if (rate <= 0) continue;
+      const base = lineNetTotal(line) * ratio;
+      tax += taxInclusive ? (base * rate) / (100 + rate) : (base * rate) / 100;
+    }
+  }
+  tax = Math.round(tax * 100) / 100;
+  const total = taxInclusive
+    ? Math.round(discountedSubtotal * 100) / 100
+    : Math.round((discountedSubtotal + tax) * 100) / 100;
   return {
     gross: Math.round(gross * 100) / 100,
     lineDiscount: Math.round(lineDiscount * 100) / 100,

@@ -10,6 +10,7 @@ from app.models import (
     Product,
     ProductImage,
     ProductVariant,
+    Tag,
 )
 from app.schemas import (
     ProductCreate,
@@ -24,6 +25,26 @@ from app.services.catalog import apply_moderation, duplicate_skus
 from app.services.inventory import default_location_id
 
 router = APIRouter(prefix="/products", tags=["products"])
+
+
+def resolve_tags(db: Session, shop_id: str, names: list[str] | None):
+    tags: list[Tag] = []
+    for raw in names or []:
+        name = raw.strip()
+        if not name:
+            continue
+        tag = db.scalar(
+            select(Tag).where(
+                Tag.shop_id == shop_id, func.lower(Tag.name) == name.lower()
+            )
+        )
+        if tag is None:
+            tag = Tag(shop_id=shop_id, name=name)
+            db.add(tag)
+            db.flush()
+        if tag not in tags:
+            tags.append(tag)
+    return tags
 
 
 @router.get("", response_model=ProductPage)
@@ -170,8 +191,9 @@ def create_product(
             status_code=409, detail=f"Duplicate SKU(s): {', '.join(sorted(set(dups)))}"
         )
 
-    data = payload.model_dump(exclude={"variants", "images"})
+    data = payload.model_dump(exclude={"variants", "images", "tags"})
     product = Product(shop_id=shop_id, **data)
+    product.tags = resolve_tags(db, shop_id, payload.tags)
     for index, image in enumerate(payload.images):
         product.images.append(
             ProductImage(
@@ -187,6 +209,7 @@ def create_product(
                 sku=variant.sku,
                 barcode=variant.barcode,
                 unit_price=variant.unit_price,
+                mrp=variant.mrp,
                 stock=variant.stock,
                 raw_qty=variant.stock,
             )
@@ -229,9 +252,13 @@ def update_product(
         raise HTTPException(status_code=404, detail="Product not found")
     ensure_shop_access(employee, product.shop_id)
 
-    updates = payload.model_dump(exclude_unset=True, exclude={"images", "variants"})
+    updates = payload.model_dump(
+        exclude_unset=True, exclude={"images", "variants", "tags"}
+    )
     for key, value in updates.items():
         setattr(product, key, value)
+    if payload.tags is not None:
+        product.tags = resolve_tags(db, product.shop_id, payload.tags)
     if payload.images is not None:
         product.images.clear()
         for index, image in enumerate(payload.images):
@@ -267,6 +294,7 @@ def update_product(
             variant.sku = item.sku
             variant.barcode = item.barcode
             variant.unit_price = item.unit_price
+            variant.mrp = item.mrp
             variant.stock = item.stock
             variant.raw_qty = item.stock
 

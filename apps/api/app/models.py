@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import (
     JSON,
     Boolean,
+    Column,
     Date,
     DateTime,
     ForeignKey,
@@ -11,6 +12,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Table,
     Text,
     UniqueConstraint,
     func,
@@ -20,6 +22,22 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 class Base(DeclarativeBase):
     pass
+
+
+product_tags = Table(
+    "product_tags",
+    Base.metadata,
+    Column(
+        "product_id",
+        ForeignKey("products.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "tag_id",
+        ForeignKey("product_tags_meta.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
 
 
 class TimestampMixin:
@@ -65,6 +83,9 @@ class Product(Base, TimestampMixin):
     category: Mapped[str] = mapped_column(String(255), default="")
     description: Mapped[str] = mapped_column(Text, default="")
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    # Maximum Retail Price. When the POS tax-inclusive setting is on, the MRP
+    # already includes tax and the tax component is derived from ``tax_percent``.
+    mrp: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     price_with_tax: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=Decimal("0")
     )
@@ -109,6 +130,41 @@ class Product(Base, TimestampMixin):
     channel_listings: Mapped[list["ChannelListing"]] = relationship(
         back_populates="product", cascade="all, delete-orphan"
     )
+    tags: Mapped[list["Tag"]] = relationship(
+        secondary=product_tags, back_populates="products"
+    )
+
+
+class Category(Base, TimestampMixin):
+    """Seller-defined product category (per shop)."""
+
+    __tablename__ = "product_categories"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "name", name="uq_category_shop_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+
+
+class Tag(Base, TimestampMixin):
+    """Seller-defined tag that can be attached to many products."""
+
+    __tablename__ = "product_tags_meta"
+    __table_args__ = (UniqueConstraint("shop_id", "name", name="uq_tag_shop_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+
+    products: Mapped[list["Product"]] = relationship(
+        secondary=product_tags, back_populates="tags"
+    )
 
 
 class ProductVariant(Base, TimestampMixin):
@@ -128,6 +184,8 @@ class ProductVariant(Base, TimestampMixin):
     stock: Mapped[int] = mapped_column(Integer, default=0)
     raw_qty: Mapped[int] = mapped_column(Integer, default=0)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    # Variant-specific MRP. When null/zero the product-level MRP is used.
+    mrp: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
 
     product: Mapped[Product] = relationship(back_populates="variants")
 
@@ -352,6 +410,12 @@ class PosSetting(Base, TimestampMixin):
     )
     # When false, refunds must be issued as store credit instead of cash.
     allow_cash_refund: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Hide products with no in-stock variants from the public storefront.
+    hide_out_of_stock_online: Mapped[bool] = mapped_column(Boolean, default=False)
+    # When true (default), the MRP already includes tax and the tax component is
+    # extracted from the product's tax rate. When false, tax is added on top of
+    # the price (tax-exclusive).
+    tax_inclusive: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class PosReturn(Base, TimestampMixin):
@@ -433,6 +497,168 @@ class ImportBatch(Base, TimestampMixin):
     filename: Mapped[str] = mapped_column(String(255), default="")
     dry_run: Mapped[bool] = mapped_column(Boolean, default=False)
     report: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+# ---------------------------------------------------------------------------
+# Phase E — E-commerce storefront orders
+# ---------------------------------------------------------------------------
+
+
+class StoreOrder(Base, TimestampMixin):
+    """Guest storefront order (header). Split into per-shop groups."""
+
+    __tablename__ = "store_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    reference: Mapped[str] = mapped_column(String(24), unique=True, nullable=False)
+    customer_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    phone: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    address_line1: Mapped[str] = mapped_column(String(255), default="")
+    city: Mapped[str] = mapped_column(String(120), default="")
+    state: Mapped[str] = mapped_column(String(120), default="")
+    pincode: Mapped[str] = mapped_column(String(20), default="")
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    discount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    delivery_fee: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    tax: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    total: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    promotion_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # created | paid | cancelled | returned
+    status: Mapped[str] = mapped_column(String(24), default="created", index=True)
+    payment_status: Mapped[str] = mapped_column(String(24), default="pending")
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, unique=True
+    )
+
+    seller_orders: Mapped[list["StoreSellerOrder"]] = relationship(
+        back_populates="order", cascade="all, delete-orphan"
+    )
+    events: Mapped[list["StoreOrderEvent"]] = relationship(
+        back_populates="order", cascade="all, delete-orphan"
+    )
+
+
+class StoreSellerOrder(Base, TimestampMixin):
+    """One fulfilment slice of a storefront order (single shop)."""
+
+    __tablename__ = "store_seller_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("store_orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # delivery | pickup
+    fulfilment: Mapped[str] = mapped_column(String(16), default="delivery")
+    status: Mapped[str] = mapped_column(String(24), default="created")
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    discount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    delivery_fee: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    tax: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    total: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+
+    order: Mapped[StoreOrder] = relationship(back_populates="seller_orders")
+    shop: Mapped[Shop] = relationship()
+    lines: Mapped[list["StoreOrderLine"]] = relationship(
+        back_populates="seller_order", cascade="all, delete-orphan"
+    )
+
+
+class StoreOrderLine(Base):
+    __tablename__ = "store_order_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    seller_order_id: Mapped[int] = mapped_column(
+        ForeignKey("store_seller_orders.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id"), nullable=True
+    )
+    variant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("product_variants.id"), nullable=True
+    )
+    product_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    size: Mapped[str] = mapped_column(String(60), default="One Size")
+    qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    line_total: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+
+    seller_order: Mapped[StoreSellerOrder] = relationship(back_populates="lines")
+
+
+class StoreOrderEvent(Base):
+    __tablename__ = "store_order_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("store_orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    event: Mapped[str] = mapped_column(String(32), nullable=False)
+    message: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    order: Mapped[StoreOrder] = relationship(back_populates="events")
+
+
+class StoreCart(Base, TimestampMixin):
+    """Guest storefront cart keyed by an opaque client-held token."""
+
+    __tablename__ = "store_carts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+
+    items: Mapped[list["StoreCartItem"]] = relationship(
+        back_populates="cart", cascade="all, delete-orphan"
+    )
+
+
+class StoreCartItem(Base):
+    __tablename__ = "store_cart_items"
+    __table_args__ = (
+        UniqueConstraint("cart_id", "product_id", "size", name="uq_store_cart_line"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cart_id: Mapped[str] = mapped_column(
+        ForeignKey("store_carts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False
+    )
+    size: Mapped[str] = mapped_column(String(60), default="One Size")
+    qty: Mapped[int] = mapped_column(Integer, default=1)
+
+    cart: Mapped[StoreCart] = relationship(back_populates="items")
+
+
+class Promotion(Base, TimestampMixin):
+    """Checkout promotion code (percentage or fixed)."""
+
+    __tablename__ = "promotions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    discount_type: Mapped[str] = mapped_column(String(16), default="percentage")
+    value: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    min_subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    starts_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    ends_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    max_uses: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    used_count: Mapped[int] = mapped_column(Integer, default=0)
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    # NULL = platform-wide; otherwise scoped to one shop.
+    shop_id: Mapped[str | None] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=True, index=True
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -658,12 +884,69 @@ class ChannelListing(Base, TimestampMixin):
     # draft | published | rejected | error
     status: Mapped[str] = mapped_column(String(16), default="draft")
     overrides: Mapped[dict] = mapped_column(JSON, default=dict)
+    external_listing_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     last_synced_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     error: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     product: Mapped[Product] = relationship(back_populates="channel_listings")
+
+
+class ChannelConnection(Base, TimestampMixin):
+    """Per-shop connection to an external marketplace (FR-EC-8, P1).
+
+    Connections are gated by feature flags; credentials are never stored here —
+    only a non-sensitive account reference for the marketplace seller account.
+    """
+
+    __tablename__ = "channel_connections"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "channel", name="uq_channel_connection"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # amazon | flipkart | myntra
+    channel: Mapped[str] = mapped_column(String(32), nullable=False)
+    # disconnected | connected | error
+    status: Mapped[str] = mapped_column(String(16), default="disconnected")
+    account_ref: Mapped[str] = mapped_column(String(120), default="")
+    auto_publish: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_sync_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    shop: Mapped[Shop] = relationship()
+
+
+class ChannelSyncLog(Base):
+    """Audit trail for channel listing publishes/sync attempts (FR-EC-8)."""
+
+    __tablename__ = "channel_sync_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    channel: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    # publish | unpublish | health | resync
+    action: Mapped[str] = mapped_column(String(24), nullable=False)
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id", ondelete="SET NULL"), nullable=True
+    )
+    # ok | failed
+    status: Mapped[str] = mapped_column(String(16), default="ok")
+    message: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class ModerationReview(Base):

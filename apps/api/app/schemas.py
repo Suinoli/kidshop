@@ -49,6 +49,13 @@ class VariantOut(BaseModel):
     stock: int
     raw_qty: int
     unit_price: float
+    mrp: float | None = None
+
+
+class TagOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
 
 
 class ProductOut(BaseModel):
@@ -59,6 +66,7 @@ class ProductOut(BaseModel):
     category: str
     description: str
     unit_price: float
+    mrp: float | None = None
     price_with_tax: float
     tax_percent: float
     discount_percent: float
@@ -80,6 +88,7 @@ class ProductOut(BaseModel):
     moderation_state: str = "approved"
     images: list[ProductImageOut] = []
     variants: list[VariantOut] = []
+    tags: list[TagOut] = []
 
 
 class CustomerOut(BaseModel):
@@ -233,7 +242,9 @@ class PosSaleCreate(BaseModel):
     discount: float = Field(default=0, ge=0)
     discount_type: Literal["fixed", "percentage"] = "fixed"
     discount_value: float | None = Field(default=None, ge=0)
-    tax_percent: float = Field(default=5, ge=0, le=100)
+    # Fallback tax rate for ad-hoc/custom lines only. Catalogue lines use the
+    # product's own tax_percent.
+    tax_percent: float = Field(default=0, ge=0, le=100)
     payments: list[PosSalePaymentIn] = Field(default_factory=list)
     # Invoice can be created/edit for a past business date.
     sale_date: date | None = None
@@ -317,10 +328,14 @@ class PosSettingOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     shop_id: str
     allow_cash_refund: bool
+    hide_out_of_stock_online: bool = False
+    tax_inclusive: bool = True
 
 
 class PosSettingUpdate(BaseModel):
-    allow_cash_refund: bool
+    allow_cash_refund: bool = False
+    hide_out_of_stock_online: bool = False
+    tax_inclusive: bool = True
 
 
 class PosReturnLineIn(BaseModel):
@@ -453,6 +468,10 @@ class FeatureFlagOut(BaseModel):
     key: str
     enabled: bool
     description: str
+
+
+class FeatureFlagUpdateIn(BaseModel):
+    enabled: bool
 
 
 # --- Phase B seller onboarding schemas -------------------------------------
@@ -618,6 +637,7 @@ class VariantInput(BaseModel):
     sku: Annotated[str, StringConstraints(max_length=64)] | None = None
     barcode: Annotated[str, StringConstraints(max_length=64)] | None = None
     unit_price: float = 0
+    mrp: float | None = None
     stock: int = 0
 
 
@@ -634,6 +654,7 @@ class ProductCreate(BaseModel):
     category: Annotated[str, StringConstraints(max_length=255)] = ""
     description: str = ""
     unit_price: float = 0
+    mrp: float | None = None
     price_with_tax: float = 0
     tax_percent: float = 0
     brand: Annotated[str, StringConstraints(max_length=120)] = ""
@@ -647,6 +668,7 @@ class ProductCreate(BaseModel):
     season: Annotated[str, StringConstraints(max_length=32)] = ""
     gender: Annotated[str, StringConstraints(max_length=16)] = "unisex"
     safety_info: Annotated[str, StringConstraints(max_length=255)] = ""
+    tags: list[Annotated[str, StringConstraints(max_length=60)]] = []
     variants: list[VariantInput] = []
     images: list[ProductImageInput] = []
 
@@ -656,6 +678,7 @@ class ProductUpdate(BaseModel):
     category: Annotated[str, StringConstraints(max_length=255)] | None = None
     description: str | None = None
     unit_price: float | None = None
+    mrp: float | None = None
     price_with_tax: float | None = None
     tax_percent: float | None = None
     purchase_price: float | None = None
@@ -673,8 +696,36 @@ class ProductUpdate(BaseModel):
     season: Annotated[str, StringConstraints(max_length=32)] | None = None
     gender: Annotated[str, StringConstraints(max_length=16)] | None = None
     safety_info: Annotated[str, StringConstraints(max_length=255)] | None = None
+    status: Literal["draft", "active", "rejected", "error"] | None = None
+    tags: list[Annotated[str, StringConstraints(max_length=60)]] | None = None
     images: list[ProductImageInput] | None = None
     variants: list[VariantInput] | None = None
+
+
+class CategoryIn(BaseModel):
+    name: Annotated[
+        str, StringConstraints(min_length=1, max_length=120, strip_whitespace=True)
+    ]
+
+
+class CategoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    name: str
+
+
+class TagIn(BaseModel):
+    name: Annotated[
+        str, StringConstraints(min_length=1, max_length=60, strip_whitespace=True)
+    ]
+
+
+class TagRecordOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    name: str
 
 
 class ChannelListingIn(BaseModel):
@@ -808,3 +859,55 @@ class LowStockOut(BaseModel):
 
 class BackfillIn(BaseModel):
     location_id: int
+
+
+# --- Phase E5 external channel schemas ------------------------------------
+
+
+class ChannelConnectionIn(BaseModel):
+    account_ref: Annotated[str, StringConstraints(max_length=120)] = ""
+    auto_publish: bool = False
+
+
+class ChannelConnectionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    channel: str
+    status: str
+    account_ref: str
+    auto_publish: bool
+    last_sync_at: datetime | None = None
+    last_error: str | None = None
+
+
+class ChannelOverviewOut(BaseModel):
+    channel: str
+    label: str
+    enabled: bool
+    connection: ChannelConnectionOut | None = None
+
+
+class ChannelListingAdminOut(BaseModel):
+    product_id: int
+    product_name: str
+    channel: str
+    status: str
+    external_listing_id: str | None = None
+    published_at: datetime | None = None
+    last_synced_at: datetime | None = None
+    error: str | None = None
+
+
+class ChannelSyncLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    channel: str
+    action: str
+    product_id: int | None = None
+    status: str
+    message: str
+    created_at: datetime
+
+
+class ChannelResyncOut(BaseModel):
+    published: int
+    failed: int

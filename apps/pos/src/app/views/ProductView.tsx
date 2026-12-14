@@ -1,7 +1,10 @@
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import {
+  useCategories,
+  useCreateCategory,
   useImportProducts,
   useManagedProducts,
+  useTags,
   useUpdateManagedProduct,
 } from "@shopkid/api";
 import type { UpdateManagedProductInput } from "@shopkid/api";
@@ -15,6 +18,7 @@ type DraftVariant = {
   barcode: string;
   stock: number;
   unitPrice: number;
+  mrp: number;
 };
 
 type ProductDraft = {
@@ -22,6 +26,7 @@ type ProductDraft = {
   category: string;
   description: string;
   unitPrice: number;
+  mrp: number;
   priceWithTax: number;
   taxPercent: number;
   isOnline: boolean;
@@ -37,6 +42,8 @@ type ProductDraft = {
   season: string;
   gender: string;
   safetyInfo: string;
+  status: string;
+  tags: string[];
   variants: DraftVariant[];
 };
 
@@ -46,6 +53,7 @@ const SAMPLE_HEADERS = [
   "Category",
   "Barcode",
   "Unit Price",
+  "MRP",
   "Price with Tax",
   "Tax",
   "Qty",
@@ -62,6 +70,7 @@ const SAMPLE_ROW = [
   "4 year",
   "Tops",
   "8901234567890",
+  "499",
   "499",
   "524",
   "5",
@@ -95,6 +104,7 @@ function emptyDraft(product: ManagedProduct): ProductDraft {
     category: product.category,
     description: product.description,
     unitPrice: product.unitPrice,
+    mrp: product.mrp,
     priceWithTax: product.priceWithTax,
     taxPercent: product.taxPercent,
     isOnline: product.isOnline,
@@ -110,6 +120,8 @@ function emptyDraft(product: ManagedProduct): ProductDraft {
     season: product.season,
     gender: product.gender,
     safetyInfo: product.safetyInfo,
+    status: product.status,
+    tags: product.tags,
     variants: product.variants.map((variant) => ({
       id: variant.id,
       size: variant.size,
@@ -117,6 +129,7 @@ function emptyDraft(product: ManagedProduct): ProductDraft {
       barcode: variant.barcode ?? "",
       stock: variant.stock,
       unitPrice: variant.unitPrice,
+      mrp: variant.mrp,
     })),
   };
 }
@@ -141,6 +154,11 @@ export function ProductView({ shopId }: { shopId: string }) {
 
   const updateProduct = useUpdateManagedProduct();
   const importProducts = useImportProducts();
+  const { data: categories } = useCategories(shopId);
+  const { data: tagOptions } = useTags(shopId);
+  const createCategory = useCreateCategory();
+  const [newCategory, setNewCategory] = useState("");
+  const [newTag, setNewTag] = useState("");
 
   const [editing, setEditing] = useState<ManagedProduct | null>(null);
   const [draft, setDraft] = useState<ProductDraft | null>(null);
@@ -185,6 +203,7 @@ export function ProductView({ shopId }: { shopId: string }) {
                 barcode: "",
                 stock: 0,
                 unitPrice: current.unitPrice,
+                mrp: current.mrp,
               },
             ],
           }
@@ -200,6 +219,28 @@ export function ProductView({ shopId }: { shopId: string }) {
           }
         : current,
     );
+
+  const addCategory = () => {
+    const name = newCategory.trim();
+    if (!name) return;
+    createCategory.mutate(
+      { shopId, name },
+      {
+        onSuccess: (category) => {
+          patchDraft({ category: category.name });
+          setNewCategory("");
+        },
+        onError: (error) => setSaveError(error.message),
+      },
+    );
+  };
+
+  const addTag = () => {
+    const name = newTag.trim();
+    if (!name || !draft || draft.tags.includes(name)) return;
+    patchDraft({ tags: [...draft.tags, name] });
+    setNewTag("");
+  };
 
   const saveProduct = () => {
     if (!editing || !draft) return;
@@ -219,6 +260,9 @@ export function ProductView({ shopId }: { shopId: string }) {
     const input: UpdateManagedProductInput = {
       ...draft,
       name: draft.name.trim(),
+      mrp: Number(draft.mrp) || 0,
+      status: draft.status,
+      tags: draft.tags,
       variants: draft.variants.map((variant) => ({
         id: variant.id,
         size: variant.size.trim(),
@@ -226,6 +270,7 @@ export function ProductView({ shopId }: { shopId: string }) {
         barcode: variant.barcode.trim() || null,
         stock: Math.max(0, Math.round(variant.stock)),
         unitPrice: Number(variant.unitPrice) || 0,
+        mrp: Number(variant.mrp) || 0,
       })),
     };
     updateProduct.mutate(
@@ -452,10 +497,35 @@ export function ProductView({ shopId }: { shopId: string }) {
               </label>
               <label>
                 <span>Category</span>
-                <input
+                <select
                   value={draft.category}
                   onChange={(e) => patchDraft({ category: e.target.value })}
-                />
+                >
+                  <option value="">Uncategorised</option>
+                  {(categories ?? []).map((category) => (
+                    <option key={category.id} value={category.name}>
+                      {category.name}
+                    </option>
+                  ))}
+                  {draft.category &&
+                    !(categories ?? []).some(
+                      (category) => category.name === draft.category,
+                    ) && (
+                      <option value={draft.category}>{draft.category}</option>
+                    )}
+                </select>
+              </label>
+              <label>
+                <span>Listing status</span>
+                <select
+                  value={draft.status}
+                  onChange={(e) => patchDraft({ status: e.target.value })}
+                >
+                  <option value="active">Active (online)</option>
+                  <option value="draft">Draft</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="error">Error</option>
+                </select>
               </label>
               <label>
                 <span>Brand</span>
@@ -529,6 +599,15 @@ export function ProductView({ shopId }: { shopId: string }) {
                 />
               </label>
               <label>
+                <span>MRP ₹ (tax-inclusive when POS tax-inclusive)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={draft.mrp}
+                  onChange={(e) => patchDraft({ mrp: Number(e.target.value) || 0 })}
+                />
+              </label>
+              <label>
                 <span>Price with tax ₹</span>
                 <input
                   type="number"
@@ -582,6 +661,76 @@ export function ProductView({ shopId }: { shopId: string }) {
               </label>
             </div>
 
+            <div className="inline-fields">
+              <input
+                placeholder="New category name"
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value)}
+              />
+              <button
+                className="btn tiny"
+                type="button"
+                disabled={createCategory.isPending || !newCategory.trim()}
+                onClick={addCategory}
+              >
+                + Category
+              </button>
+            </div>
+
+            <div className="product-tags-editor">
+              <span className="muted tiny">Tags</span>
+              <div className="tag-chips">
+                {draft.tags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className="tag-chip"
+                    onClick={() =>
+                      patchDraft({ tags: draft.tags.filter((value) => value !== tag) })
+                    }
+                  >
+                    {tag} ×
+                  </button>
+                ))}
+                {!draft.tags.length && (
+                  <span className="muted tiny">No tags yet</span>
+                )}
+              </div>
+              <div className="inline-fields">
+                <input
+                  placeholder="Add tag…"
+                  value={newTag}
+                  onChange={(e) => setNewTag(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addTag();
+                    }
+                  }}
+                />
+                <button className="btn tiny" type="button" onClick={addTag}>
+                  Add tag
+                </button>
+              </div>
+              {(tagOptions ?? []).filter((tag) => !draft.tags.includes(tag.name))
+                .length > 0 && (
+                <div className="tag-suggestions">
+                  {(tagOptions ?? [])
+                    .filter((tag) => !draft.tags.includes(tag.name))
+                    .map((tag) => (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        className="tag-chip suggestion"
+                        onClick={() => patchDraft({ tags: [...draft.tags, tag.name] })}
+                      >
+                        + {tag.name}
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+
             <div className="variant-editor">
               <div className="panel-head">
                 <h3>Variants</h3>
@@ -632,6 +781,17 @@ export function ProductView({ shopId }: { shopId: string }) {
                         value={variant.unitPrice}
                         onChange={(e) =>
                           patchVariant(index, { unitPrice: Number(e.target.value) || 0 })
+                        }
+                      />
+                    </label>
+                    <label>
+                      <span>MRP ₹</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={variant.mrp}
+                        onChange={(e) =>
+                          patchVariant(index, { mrp: Number(e.target.value) || 0 })
                         }
                       />
                     </label>

@@ -59,6 +59,7 @@ interface ApiVariant {
   stock: number;
   raw_qty: number;
   unit_price: number;
+  mrp: number | null;
 }
 
 interface ApiProduct {
@@ -68,6 +69,7 @@ interface ApiProduct {
   category: string;
   description: string;
   unit_price: number;
+  mrp: number | null;
   price_with_tax: number;
   tax_percent: number;
   discount_percent: number;
@@ -87,6 +89,7 @@ interface ApiProduct {
   gender?: string;
   safety_info?: string;
   moderation_state?: string;
+  tags?: { id: number; name: string }[];
   variants: ApiVariant[];
 }
 
@@ -263,18 +266,23 @@ function mapProduct(product: ApiProduct): Product {
   const sizes = variants.map((v) => v.size).filter(Boolean);
   const stock = variants.reduce((total, v) => total + Math.max(v.stock, 0), 0);
   const category = product.category || "misc";
+  // The POS sells at MRP; fall back to the unit price when no MRP is set.
+  const productMrp = product.mrp && product.mrp > 0 ? product.mrp : product.unit_price;
   return ProductSchema.parse({
     id: String(product.id),
     shopId: product.shop_id,
     name: product.name,
     category,
-    price: product.unit_price,
+    price: productMrp,
+    mrp: productMrp,
+    taxPercent: product.tax_percent ?? 0,
     stock,
     sizes: sizes.length ? sizes : ["One Size"],
     variants: variants.map((v) => ({
       size: v.size,
       stock: Math.max(v.stock, 0),
       barcode: v.barcode,
+      mrp: v.mrp && v.mrp > 0 ? v.mrp : productMrp,
     })),
     emoji: EMOJI_BY_CATEGORY[category] ?? "👕",
   });
@@ -364,6 +372,7 @@ export interface ManagedVariantInput {
   barcode?: string | null;
   stock: number;
   unitPrice: number;
+  mrp: number;
 }
 
 export interface UpdateManagedProductInput {
@@ -371,6 +380,7 @@ export interface UpdateManagedProductInput {
   category: string;
   description: string;
   unitPrice: number;
+  mrp: number;
   priceWithTax: number;
   taxPercent: number;
   isOnline: boolean;
@@ -386,6 +396,8 @@ export interface UpdateManagedProductInput {
   season: string;
   gender: string;
   safetyInfo: string;
+  status?: string;
+  tags?: string[];
   variants: ManagedVariantInput[];
 }
 
@@ -410,6 +422,7 @@ function mapManagedProduct(product: ApiProduct): ManagedProduct {
     category: product.category,
     description: product.description,
     unitPrice: product.unit_price,
+    mrp: product.mrp ?? 0,
     priceWithTax: product.price_with_tax,
     taxPercent: product.tax_percent,
     purchasePrice: product.purchase_price,
@@ -428,6 +441,7 @@ function mapManagedProduct(product: ApiProduct): ManagedProduct {
     gender: product.gender ?? "unisex",
     safetyInfo: product.safety_info ?? "",
     moderationState: product.moderation_state ?? "approved",
+    tags: (product.tags ?? []).map((tag) => tag.name),
     variants: (product.variants ?? []).map((variant) => ({
       id: variant.id,
       size: variant.size,
@@ -435,6 +449,7 @@ function mapManagedProduct(product: ApiProduct): ManagedProduct {
       barcode: variant.barcode,
       stock: variant.stock,
       unitPrice: variant.unit_price,
+      mrp: variant.mrp ?? 0,
     })),
   });
 }
@@ -468,6 +483,7 @@ export async function updateManagedProduct(
       category: input.category,
       description: input.description,
       unit_price: input.unitPrice,
+      mrp: input.mrp,
       price_with_tax: input.priceWithTax,
       tax_percent: input.taxPercent,
       is_online: input.isOnline,
@@ -483,6 +499,8 @@ export async function updateManagedProduct(
       season: input.season,
       gender: input.gender,
       safety_info: input.safetyInfo,
+      status: input.status,
+      tags: input.tags ?? [],
       variants: input.variants.map((variant) => ({
         id: variant.id,
         size: variant.size,
@@ -490,6 +508,7 @@ export async function updateManagedProduct(
         barcode: variant.barcode || null,
         stock: variant.stock,
         unit_price: variant.unitPrice,
+        mrp: variant.mrp,
       })),
     }),
   });
@@ -740,7 +759,7 @@ function posSaleBody(input: CreatePosSaleInput) {
       method: payment.method,
       amount: payment.amount,
     })),
-    tax_percent: input.taxPercent ?? 5,
+    tax_percent: input.taxPercent ?? 0,
     items: input.items.map((item) => ({
       product_id: item.productId ? Number(item.productId) : undefined,
       product_name: item.productName,
@@ -850,6 +869,20 @@ export async function setSalesTarget(input: {
 export interface PosSetting {
   shopId: string;
   allowCashRefund: boolean;
+  hideOutOfStockOnline: boolean;
+  taxInclusive: boolean;
+}
+
+export interface ProductCategory {
+  id: number;
+  shopId: string;
+  name: string;
+}
+
+export interface ProductTag {
+  id: number;
+  shopId: string;
+  name: string;
 }
 
 export interface PosReturnInput {
@@ -940,24 +973,78 @@ function mapPosReturn(record: ApiPosReturn): PosReturnRecord {
 }
 
 export async function fetchPosSettings(shopId: string): Promise<PosSetting> {
-  const setting = await apiRequest<{ shop_id: string; allow_cash_refund: boolean }>(
-    `/pos-settings?shop_id=${encodeURIComponent(shopId)}`,
-  );
-  return { shopId: setting.shop_id, allowCashRefund: setting.allow_cash_refund };
+  const setting = await apiRequest<{
+    shop_id: string;
+    allow_cash_refund: boolean;
+    hide_out_of_stock_online: boolean;
+    tax_inclusive: boolean;
+  }>(`/pos-settings?shop_id=${encodeURIComponent(shopId)}`);
+  return {
+    shopId: setting.shop_id,
+    allowCashRefund: setting.allow_cash_refund,
+    hideOutOfStockOnline: setting.hide_out_of_stock_online,
+    taxInclusive: setting.tax_inclusive,
+  };
 }
 
 export async function updatePosSettings(
   shopId: string,
   allowCashRefund: boolean,
+  hideOutOfStockOnline: boolean,
+  taxInclusive = true,
 ): Promise<PosSetting> {
-  const setting = await apiRequest<{ shop_id: string; allow_cash_refund: boolean }>(
-    `/pos-settings?shop_id=${encodeURIComponent(shopId)}`,
-    {
-      method: "PUT",
-      body: JSON.stringify({ allow_cash_refund: allowCashRefund }),
-    },
+  const setting = await apiRequest<{
+    shop_id: string;
+    allow_cash_refund: boolean;
+    hide_out_of_stock_online: boolean;
+    tax_inclusive: boolean;
+  }>(`/pos-settings?shop_id=${encodeURIComponent(shopId)}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      allow_cash_refund: allowCashRefund,
+      hide_out_of_stock_online: hideOutOfStockOnline,
+      tax_inclusive: taxInclusive,
+    }),
+  });
+  return {
+    shopId: setting.shop_id,
+    allowCashRefund: setting.allow_cash_refund,
+    hideOutOfStockOnline: setting.hide_out_of_stock_online,
+    taxInclusive: setting.tax_inclusive,
+  };
+}
+
+export async function fetchCategories(shopId: string): Promise<ProductCategory[]> {
+  const rows = await apiRequest<{ id: number; shop_id: string; name: string }[]>(
+    `/categories?shop_id=${encodeURIComponent(shopId)}`,
   );
-  return { shopId: setting.shop_id, allowCashRefund: setting.allow_cash_refund };
+  return rows.map((row) => ({ id: row.id, shopId: row.shop_id, name: row.name }));
+}
+
+export async function createCategory(
+  shopId: string,
+  name: string,
+): Promise<ProductCategory> {
+  const row = await apiRequest<{ id: number; shop_id: string; name: string }>(
+    `/categories?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "POST", body: JSON.stringify({ name }) },
+  );
+  return { id: row.id, shopId: row.shop_id, name: row.name };
+}
+
+export async function fetchTags(shopId: string): Promise<ProductTag[]> {
+  const rows = await apiRequest<{ id: number; shop_id: string; name: string }[]>(
+    `/tags?shop_id=${encodeURIComponent(shopId)}`,
+  );
+  return rows.map((row) => ({ id: row.id, shopId: row.shop_id, name: row.name }));
+}
+
+export async function createTag(shopId: string, name: string): Promise<ProductTag> {
+  const row = await apiRequest<{ id: number; shop_id: string; name: string }>(
+    `/tags?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "POST", body: JSON.stringify({ name }) },
+  );
+  return { id: row.id, shopId: row.shop_id, name: row.name };
 }
 
 export async function createPosReturn(
@@ -1409,4 +1496,214 @@ export async function registerSeller(input: RegisterSellerInput): Promise<Sessio
     token: response.token,
     employee: mapEmployee(response.employee),
   });
+}
+
+/* ------------------------ External channels (Phase E5) ---------------------- */
+
+interface ApiChannelConnection {
+  channel: string;
+  status: string;
+  account_ref: string;
+  auto_publish: boolean;
+  last_sync_at: string | null;
+  last_error: string | null;
+}
+
+interface ApiChannelOverview {
+  channel: string;
+  label: string;
+  enabled: boolean;
+  connection: ApiChannelConnection | null;
+}
+
+interface ApiChannelListing {
+  product_id: number;
+  product_name: string;
+  channel: string;
+  status: string;
+  external_listing_id: string | null;
+  published_at: string | null;
+  last_synced_at: string | null;
+  error: string | null;
+}
+
+interface ApiChannelSyncLog {
+  id: number;
+  channel: string;
+  action: string;
+  product_id: number | null;
+  status: string;
+  message: string;
+  created_at: string;
+}
+
+export interface ChannelConnection {
+  channel: string;
+  status: string;
+  accountRef: string;
+  autoPublish: boolean;
+  lastSyncAt: string | null;
+  lastError: string | null;
+}
+
+export interface ChannelOverview {
+  channel: string;
+  label: string;
+  enabled: boolean;
+  connection: ChannelConnection | null;
+}
+
+export interface ChannelListing {
+  productId: number;
+  productName: string;
+  channel: string;
+  status: string;
+  externalListingId: string | null;
+  publishedAt: string | null;
+  lastSyncedAt: string | null;
+  error: string | null;
+}
+
+export interface ChannelSyncLog {
+  id: number;
+  channel: string;
+  action: string;
+  productId: number | null;
+  status: string;
+  message: string;
+  createdAt: string;
+}
+
+function mapChannelConnection(raw: ApiChannelConnection): ChannelConnection {
+  return {
+    channel: raw.channel,
+    status: raw.status,
+    accountRef: raw.account_ref,
+    autoPublish: raw.auto_publish,
+    lastSyncAt: raw.last_sync_at,
+    lastError: raw.last_error,
+  };
+}
+
+function mapChannelListing(raw: ApiChannelListing): ChannelListing {
+  return {
+    productId: raw.product_id,
+    productName: raw.product_name,
+    channel: raw.channel,
+    status: raw.status,
+    externalListingId: raw.external_listing_id,
+    publishedAt: raw.published_at,
+    lastSyncedAt: raw.last_synced_at,
+    error: raw.error,
+  };
+}
+
+export async function fetchChannels(): Promise<ChannelOverview[]> {
+  const rows = await apiRequest<ApiChannelOverview[]>("/channels");
+  return rows.map((row) => ({
+    channel: row.channel,
+    label: row.label,
+    enabled: row.enabled,
+    connection: row.connection ? mapChannelConnection(row.connection) : null,
+  }));
+}
+
+export interface ChannelConnectionInput {
+  accountRef: string;
+  autoPublish: boolean;
+}
+
+export async function saveChannelConnection(
+  channel: string,
+  input: ChannelConnectionInput,
+): Promise<ChannelConnection> {
+  const row = await apiRequest<ApiChannelConnection>(
+    `/channels/${channel}/connection`,
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        account_ref: input.accountRef,
+        auto_publish: input.autoPublish,
+      }),
+    },
+  );
+  return mapChannelConnection(row);
+}
+
+export async function disconnectChannel(channel: string): Promise<ChannelConnection> {
+  const row = await apiRequest<ApiChannelConnection>(
+    `/channels/${channel}/disconnect`,
+    { method: "POST" },
+  );
+  return mapChannelConnection(row);
+}
+
+export async function checkChannelHealth(channel: string): Promise<ChannelConnection> {
+  const row = await apiRequest<ApiChannelConnection>(`/channels/${channel}/health`, {
+    method: "POST",
+  });
+  return mapChannelConnection(row);
+}
+
+export async function fetchChannelListings(params?: {
+  channel?: string;
+  status?: string;
+}): Promise<ChannelListing[]> {
+  const search = new URLSearchParams();
+  if (params?.channel) search.set("channel", params.channel);
+  if (params?.status) search.set("status", params.status);
+  const suffix = search.toString() ? `?${search.toString()}` : "";
+  const rows = await apiRequest<ApiChannelListing[]>(`/channels/listings${suffix}`);
+  return rows.map(mapChannelListing);
+}
+
+export async function publishChannelListing(
+  productId: number,
+  channel: string,
+): Promise<ChannelListing> {
+  const row = await apiRequest<ApiChannelListing>(
+    `/channels/listings/${productId}/${channel}/publish`,
+    { method: "POST" },
+  );
+  return mapChannelListing(row);
+}
+
+export async function unpublishChannelListing(
+  productId: number,
+  channel: string,
+): Promise<ChannelListing> {
+  const row = await apiRequest<ApiChannelListing>(
+    `/channels/listings/${productId}/${channel}/unpublish`,
+    { method: "POST" },
+  );
+  return mapChannelListing(row);
+}
+
+export async function fetchChannelSyncLogs(
+  channel?: string,
+  limit = 50,
+): Promise<ChannelSyncLog[]> {
+  const search = new URLSearchParams({ limit: String(limit) });
+  if (channel) search.set("channel", channel);
+  const rows = await apiRequest<ApiChannelSyncLog[]>(
+    `/channels/sync-logs?${search.toString()}`,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    channel: row.channel,
+    action: row.action,
+    productId: row.product_id,
+    status: row.status,
+    message: row.message,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function resyncChannel(
+  channel: string,
+): Promise<{ published: number; failed: number }> {
+  return apiRequest<{ published: number; failed: number }>(
+    `/channels/${channel}/resync`,
+    { method: "POST" },
+  );
 }
