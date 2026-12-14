@@ -211,7 +211,9 @@ class Customer(Base, TimestampMixin):
     state: Mapped[str | None] = mapped_column(String(120), nullable=True)
     pincode: Mapped[str | None] = mapped_column(String(20), nullable=True)
     country: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    tags: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Legacy comma-separated tag text. Structured tags live in ``tag_rows``;
+    # this column is kept in sync for backwards compatibility.
+    tags_text: Mapped[str | None] = mapped_column("tags", String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     opening_balance: Mapped[Decimal] = mapped_column(
         Numeric(14, 2), default=Decimal("0")
@@ -229,7 +231,82 @@ class Customer(Base, TimestampMixin):
     )
 
     shop: Mapped[Shop] = relationship(back_populates="customers")
-    # NOTE: keep this class unchanged otherwise; contact edits update name/phone.
+    tag_rows: Mapped[list["CustomerTag"]] = relationship(
+        back_populates="customer",
+        cascade="all, delete-orphan",
+        order_by="CustomerTag.id",
+    )
+
+    @property
+    def tags(self) -> list[str]:
+        """Structured tags, falling back to the legacy comma-separated text."""
+        if self.tag_rows:
+            return [row.tag for row in self.tag_rows]
+        if self.tags_text:
+            return [t.strip() for t in self.tags_text.split(",") if t.strip()]
+        return []
+
+
+class CustomerTag(Base, TimestampMixin):
+    """A seller-defined tag attached to a customer (many tags per customer)."""
+
+    __tablename__ = "customer_tags"
+    __table_args__ = (
+        UniqueConstraint("customer_id", "tag", name="uq_customer_tag"),
+        Index("ix_customer_tags_tag", "tag"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    tag: Mapped[str] = mapped_column(String(60), nullable=False)
+
+    customer: Mapped[Customer] = relationship(back_populates="tag_rows")
+
+
+class Lead(Base, TimestampMixin):
+    """A potential customer captured from any source, before conversion."""
+
+    __tablename__ = "leads"
+    __table_args__ = (
+        Index("ix_leads_shop_stage", "shop_id", "stage"),
+        Index("ix_leads_shop_phone", "shop_id", "phone"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    company: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Where the lead came from (instagram, whatsapp, walk-in, referral, form…).
+    source: Mapped[str] = mapped_column(String(64), default="manual")
+    # new | contacted | qualified | converted | lost
+    stage: Mapped[str] = mapped_column(String(24), default="new", index=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tags_text: Mapped[str | None] = mapped_column("tags", String(255), nullable=True)
+    assigned_employee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+    customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customers.id", ondelete="SET NULL"), nullable=True
+    )
+    converted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_contacted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    @property
+    def tags(self) -> list[str]:
+        if self.tags_text:
+            return [t.strip() for t in self.tags_text.split(",") if t.strip()]
+        return []
 
 
 class Employee(Base, TimestampMixin):
@@ -1058,3 +1135,81 @@ class Reservation(Base, TimestampMixin):
     expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class Segment(Base, TimestampMixin):
+    """A saved audience definition (customers or leads) for marketing."""
+
+    __tablename__ = "segments"
+    __table_args__ = (UniqueConstraint("shop_id", "name", name="uq_segment_shop_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    # customers | leads
+    audience: Mapped[str] = mapped_column(String(16), default="customers")
+    filters: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Campaign(Base, TimestampMixin):
+    """A marketing campaign targeting a segment/audience."""
+
+    __tablename__ = "campaigns"
+    __table_args__ = (Index("ix_campaigns_shop_status", "shop_id", "status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    # whatsapp | sms | email | in-store
+    channel: Mapped[str] = mapped_column(String(24), default="whatsapp")
+    segment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("segments.id", ondelete="SET NULL"), nullable=True
+    )
+    # Snapshot of the audience definition at creation time.
+    audience: Mapped[str] = mapped_column(String(16), default="customers")
+    filters: Mapped[dict] = mapped_column(JSON, default=dict)
+    message: Mapped[str] = mapped_column(Text, default="")
+    offer_code: Mapped[str] = mapped_column(String(40), default="")
+    # draft | scheduled | running | completed | cancelled
+    status: Mapped[str] = mapped_column(String(24), default="draft", index=True)
+    scheduled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by_employee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class CampaignRecipient(Base, TimestampMixin):
+    """A materialised audience member and delivery status for a campaign."""
+
+    __tablename__ = "campaign_recipients"
+    __table_args__ = (
+        Index("ix_campaign_recipients_campaign", "campaign_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_id: Mapped[int] = mapped_column(
+        ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customers.id", ondelete="SET NULL"), nullable=True
+    )
+    lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("leads.id", ondelete="SET NULL"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(String(255), default="")
+    phone: Mapped[str] = mapped_column(String(24), default="")
+    email: Mapped[str] = mapped_column(String(255), default="")
+    # pending | sent | failed | skipped
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    error: Mapped[str | None] = mapped_column(String(255), nullable=True)

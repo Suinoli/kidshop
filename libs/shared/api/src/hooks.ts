@@ -11,6 +11,9 @@ import type {
   Customer,
   Employee,
   EmployeeStatus,
+  Lead,
+  LeadSummary,
+  LeadSource,
   LoginInput,
   ManagedProduct,
   PayoutInfo,
@@ -30,6 +33,23 @@ import {
   fetchCrossStoreAvailability,
   fetchCustomerSummary,
   fetchCustomers,
+  fetchCustomerTags,
+  fetchLeads,
+  fetchLeadSummary,
+  fetchLeadSources,
+  createLead,
+  updateLead,
+  convertLead,
+  fetchSegments,
+  createSegment,
+  updateSegment,
+  deleteSegment,
+  fetchCampaigns,
+  createCampaign,
+  updateCampaign,
+  deleteCampaign,
+  dispatchCampaign,
+  fetchCampaignRecipients,
   fetchCategories,
   fetchManagedProducts,
   fetchTags,
@@ -76,6 +96,11 @@ import {
   type ChannelConnection,
   type ChannelListing,
   type CreatePosSaleInput,
+  type CustomerInput,
+  type CustomerUpdateInput,
+  type LeadInput,
+  type SegmentInput,
+  type CampaignInput,
   type ImportReport,
   type ProductCategory,
   type ProductTag,
@@ -97,9 +122,24 @@ export const queryKeys = {
     ["products", shopId, q, page, pageSize] as const,
   managedProducts: (shopId: string, q = "", page = 1, pageSize = 25) =>
     ["managed-products", shopId, q, page, pageSize] as const,
-  customers: (shopId: string, q = "", page = 1, pageSize = 50) =>
-    ["customers", shopId, q, page, pageSize] as const,
+  customers: (shopId: string, q = "", page = 1, pageSize = 50, tag = "") =>
+    ["customers", shopId, q, page, pageSize, tag] as const,
+  customerTags: (shopId: string) => ["customer-tags", shopId] as const,
   customerSummary: (shopId: string) => ["customers-summary", shopId] as const,
+  leads: (
+    shopId: string,
+    q = "",
+    page = 1,
+    pageSize = 25,
+    stage = "",
+    source = "",
+  ) => ["leads", shopId, q, page, pageSize, stage, source] as const,
+  leadSummary: (shopId: string) => ["leads-summary", shopId] as const,
+  leadSources: (shopId: string) => ["leads-sources", shopId] as const,
+  segments: (shopId: string) => ["segments", shopId] as const,
+  campaigns: (shopId: string, status = "") => ["campaigns", shopId, status] as const,
+  campaignRecipients: (campaignId: string) =>
+    ["campaign-recipients", campaignId] as const,
   productSummary: (shopId: string) => ["products-summary", shopId] as const,
   crossStore: (query: string, shopId: string) => ["cross-store", shopId, query] as const,
   assistedOrders: (shopId: string) => ["assisted-orders", shopId] as const,
@@ -198,10 +238,50 @@ export function useCustomers(
   q = "",
   page = 1,
   pageSize = 50,
+  tag = "",
 ) {
   return useQuery({
-    queryKey: queryKeys.customers(shopId, q, page, pageSize),
-    queryFn: () => fetchCustomers(shopId, q, page, pageSize),
+    queryKey: queryKeys.customers(shopId, q, page, pageSize, tag),
+    queryFn: () => fetchCustomers(shopId, q, page, pageSize, tag),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCustomerTags(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.customerTags(shopId),
+    queryFn: () => fetchCustomerTags(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useLeads(
+  shopId: string,
+  q = "",
+  page = 1,
+  pageSize = 25,
+  stage = "",
+  source = "",
+) {
+  return useQuery({
+    queryKey: queryKeys.leads(shopId, q, page, pageSize, stage, source),
+    queryFn: () => fetchLeads(shopId, { q, page, pageSize, stage, source }),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useLeadSummary(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.leadSummary(shopId),
+    queryFn: () => fetchLeadSummary(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useLeadSources(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.leadSources(shopId),
+    queryFn: () => fetchLeadSources(shopId),
     enabled: Boolean(shopId),
   });
 }
@@ -465,7 +545,7 @@ export function useCreatePosSale(): UseMutationResult<PosSale, Error, CreatePosS
 export function useCreateCustomer(): UseMutationResult<
   Customer,
   Error,
-  { shopId: string; name: string; phone?: string }
+  { shopId: string } & CustomerInput
 > {
   const queryClient = useQueryClient();
   return useMutation({
@@ -473,6 +553,7 @@ export function useCreateCustomer(): UseMutationResult<
     onSuccess: (customer) => {
       queryClient.invalidateQueries({ queryKey: ["customers", customer.shopId] });
       queryClient.invalidateQueries({ queryKey: ["customers-summary", customer.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["customer-tags", customer.shopId] });
     },
   });
 }
@@ -480,7 +561,7 @@ export function useCreateCustomer(): UseMutationResult<
 export function useUpdateCustomer(): UseMutationResult<
   Customer,
   Error,
-  { shopId: string; customerId: string; name?: string; phone?: string }
+  { shopId: string; customerId: string } & CustomerUpdateInput
 > {
   const queryClient = useQueryClient();
   return useMutation({
@@ -489,7 +570,195 @@ export function useUpdateCustomer(): UseMutationResult<
     onSuccess: (customer) => {
       queryClient.invalidateQueries({ queryKey: ["customers", customer.shopId] });
       queryClient.invalidateQueries({ queryKey: ["customers-summary", customer.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["customer-tags", customer.shopId] });
     },
+  });
+}
+
+function invalidateLeadQueries(queryClient: ReturnType<typeof useQueryClient>, shopId: string) {
+  queryClient.invalidateQueries({ queryKey: ["leads", shopId] });
+  queryClient.invalidateQueries({ queryKey: ["leads-summary", shopId] });
+  queryClient.invalidateQueries({ queryKey: ["leads-sources", shopId] });
+}
+
+export function useCreateLead(): UseMutationResult<
+  Lead,
+  Error,
+  { shopId: string } & LeadInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, ...input }) => createLead(shopId, input),
+    onSuccess: (lead) => invalidateLeadQueries(queryClient, lead.shopId),
+  });
+}
+
+export function useUpdateLead(): UseMutationResult<
+  Lead,
+  Error,
+  { shopId: string; leadId: string } & Partial<LeadInput>
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, leadId, ...input }) => updateLead(shopId, leadId, input),
+    onSuccess: (lead) => invalidateLeadQueries(queryClient, lead.shopId),
+  });
+}
+
+export function useConvertLead(): UseMutationResult<
+  Awaited<ReturnType<typeof convertLead>>,
+  Error,
+  { shopId: string; leadId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, leadId }) => convertLead(shopId, leadId),
+    onSuccess: (result) => {
+      invalidateLeadQueries(queryClient, result.lead.shopId);
+      // A conversion may create or enrich a customer.
+      queryClient.invalidateQueries({ queryKey: ["customers", result.customer.shopId] });
+      queryClient.invalidateQueries({
+        queryKey: ["customers-summary", result.customer.shopId],
+      });
+      queryClient.invalidateQueries({ queryKey: ["customer-tags", result.customer.shopId] });
+    },
+  });
+}
+
+/* ------------------------- Segments & campaigns ------------------------- */
+
+export function useSegments(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.segments(shopId),
+    queryFn: () => fetchSegments(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCreateSegment(): UseMutationResult<
+  Awaited<ReturnType<typeof createSegment>>,
+  Error,
+  { shopId: string } & SegmentInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, ...input }) => createSegment(shopId, input),
+    onSuccess: (segment) => {
+      queryClient.invalidateQueries({ queryKey: ["segments", segment.shopId] });
+    },
+  });
+}
+
+export function useUpdateSegment(): UseMutationResult<
+  Awaited<ReturnType<typeof updateSegment>>,
+  Error,
+  { shopId: string; segmentId: string } & Partial<SegmentInput>
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, segmentId, ...input }) =>
+      updateSegment(shopId, segmentId, input),
+    onSuccess: (segment) => {
+      queryClient.invalidateQueries({ queryKey: ["segments", segment.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["campaigns", segment.shopId] });
+    },
+  });
+}
+
+export function useDeleteSegment(): UseMutationResult<
+  void,
+  Error,
+  { shopId: string; segmentId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, segmentId }) => deleteSegment(shopId, segmentId),
+    onSuccess: (_void, { shopId }) => {
+      queryClient.invalidateQueries({ queryKey: ["segments", shopId] });
+      queryClient.invalidateQueries({ queryKey: ["campaigns", shopId] });
+    },
+  });
+}
+
+export function useCampaigns(shopId: string, status = "") {
+  return useQuery({
+    queryKey: queryKeys.campaigns(shopId, status),
+    queryFn: () => fetchCampaigns(shopId, status),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCreateCampaign(): UseMutationResult<
+  Awaited<ReturnType<typeof createCampaign>>,
+  Error,
+  { shopId: string } & CampaignInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, ...input }) => createCampaign(shopId, input),
+    onSuccess: (campaign) => {
+      queryClient.invalidateQueries({ queryKey: ["campaigns", campaign.shopId] });
+    },
+  });
+}
+
+export function useUpdateCampaign(): UseMutationResult<
+  Awaited<ReturnType<typeof updateCampaign>>,
+  Error,
+  { shopId: string; campaignId: string } & Partial<CampaignInput>
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, campaignId, ...input }) =>
+      updateCampaign(shopId, campaignId, input),
+    onSuccess: (campaign) => {
+      queryClient.invalidateQueries({ queryKey: ["campaigns", campaign.shopId] });
+      queryClient.invalidateQueries({
+        queryKey: ["campaign-recipients", campaign.id],
+      });
+    },
+  });
+}
+
+export function useDeleteCampaign(): UseMutationResult<
+  void,
+  Error,
+  { shopId: string; campaignId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, campaignId }) => deleteCampaign(shopId, campaignId),
+    onSuccess: (_void, { shopId, campaignId }) => {
+      queryClient.invalidateQueries({ queryKey: ["campaigns", shopId] });
+      queryClient.invalidateQueries({
+        queryKey: ["campaign-recipients", campaignId],
+      });
+    },
+  });
+}
+
+export function useDispatchCampaign(): UseMutationResult<
+  Awaited<ReturnType<typeof dispatchCampaign>>,
+  Error,
+  { shopId: string; campaignId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, campaignId }) => dispatchCampaign(shopId, campaignId),
+    onSuccess: (_result, { shopId, campaignId }) => {
+      queryClient.invalidateQueries({ queryKey: ["campaigns", shopId] });
+      queryClient.invalidateQueries({
+        queryKey: ["campaign-recipients", campaignId],
+      });
+    },
+  });
+}
+
+export function useCampaignRecipients(campaignId: string) {
+  return useQuery({
+    queryKey: queryKeys.campaignRecipients(campaignId),
+    queryFn: () => fetchCampaignRecipients("", campaignId),
+    enabled: Boolean(campaignId),
   });
 }
 

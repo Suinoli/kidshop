@@ -101,6 +101,15 @@ export const CustomerSchema = z.object({
   shopId: z.string(),
   name: z.string(),
   mobile: z.string(),
+  email: z.string().optional(),
+  company: z.string().optional(),
+  addressLine1: z.string().optional(),
+  addressLine2: z.string().optional(),
+  city: z.string().optional(),
+  state: z.string().optional(),
+  pincode: z.string().optional(),
+  country: z.string().optional(),
+  tags: z.array(z.string()).default([]),
   visits: z.number().int().nonnegative(),
   lastVisit: z.string(),
   memberSince: z.string(),
@@ -158,6 +167,157 @@ export const CustomerSummarySchema = z.object({
   avgSpend: z.number().nonnegative(),
 });
 export type CustomerSummary = z.infer<typeof CustomerSummarySchema>;
+
+/* ------------------------------------------------------------------ */
+/* Leads (potential customers)                                         */
+/* ------------------------------------------------------------------ */
+
+export const LeadStageSchema = z.enum([
+  "new",
+  "contacted",
+  "qualified",
+  "converted",
+  "lost",
+]);
+export type LeadStage = z.infer<typeof LeadStageSchema>;
+
+export const LeadSchema = z.object({
+  id: z.string(),
+  shopId: z.string(),
+  name: z.string(),
+  phone: z.string().optional(),
+  email: z.string().optional(),
+  company: z.string().optional(),
+  city: z.string().optional(),
+  source: z.string().default("manual"),
+  stage: LeadStageSchema,
+  notes: z.string().optional(),
+  tags: z.array(z.string()).default([]),
+  assignedEmployeeId: z.string().nullable().optional(),
+  customerId: z.string().nullable().optional(),
+  convertedAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+});
+export type Lead = z.infer<typeof LeadSchema>;
+
+export const LeadSummarySchema = z.object({
+  total: z.number().int().nonnegative(),
+  new: z.number().int().nonnegative(),
+  contacted: z.number().int().nonnegative(),
+  qualified: z.number().int().nonnegative(),
+  converted: z.number().int().nonnegative(),
+  lost: z.number().int().nonnegative(),
+});
+export type LeadSummary = z.infer<typeof LeadSummarySchema>;
+
+export const LeadSourceSchema = z.object({
+  source: z.string(),
+  count: z.number().int().nonnegative(),
+});
+export type LeadSource = z.infer<typeof LeadSourceSchema>;
+
+/* ------------------------------------------------------------------ */
+/* Segments & marketing campaigns                                      */
+/* ------------------------------------------------------------------ */
+
+export const AudienceTypeSchema = z.enum(["customers", "leads"]);
+export type AudienceType = z.infer<typeof AudienceTypeSchema>;
+
+export const SegmentFiltersSchema = z.object({
+  tags: z.array(z.string()).default([]),
+  tagMatch: z.enum(["any", "all"]).default("any"),
+  city: z.string().nullable().optional(),
+  createdWithinDays: z.number().int().positive().nullable().optional(),
+  minTotalSpend: z.number().nonnegative().nullable().optional(),
+  maxTotalSpend: z.number().nonnegative().nullable().optional(),
+  minOrders: z.number().int().nonnegative().nullable().optional(),
+  maxOrders: z.number().int().nonnegative().nullable().optional(),
+  minVisits: z.number().int().nonnegative().nullable().optional(),
+  dormantDays: z.number().int().positive().nullable().optional(),
+  stages: z.array(z.string()).default([]),
+  sources: z.array(z.string()).default([]),
+});
+export type SegmentFilters = z.infer<typeof SegmentFiltersSchema>;
+
+export const SegmentSchema = z.object({
+  id: z.string(),
+  shopId: z.string(),
+  name: z.string(),
+  description: z.string().default(""),
+  audience: AudienceTypeSchema,
+  filters: SegmentFiltersSchema,
+  memberCount: z.number().int().nonnegative().default(0),
+  createdAt: z.string().optional(),
+});
+export type Segment = z.infer<typeof SegmentSchema>;
+
+export const SegmentMemberSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  phone: z.string().nullable().optional(),
+  email: z.string().nullable().optional(),
+  city: z.string().nullable().optional(),
+  tags: z.array(z.string()).default([]),
+  detail: z.string().default(""),
+  customerId: z.string().nullable().optional(),
+});
+export type SegmentMember = z.infer<typeof SegmentMemberSchema>;
+
+export const SegmentPreviewSchema = z.object({
+  total: z.number().int().nonnegative(),
+  items: z.array(SegmentMemberSchema).default([]),
+});
+export type SegmentPreview = z.infer<typeof SegmentPreviewSchema>;
+
+export const CampaignStatusSchema = z.enum([
+  "draft",
+  "scheduled",
+  "running",
+  "completed",
+  "cancelled",
+]);
+export type CampaignStatus = z.infer<typeof CampaignStatusSchema>;
+
+export const CampaignChannelSchema = z.enum([
+  "whatsapp",
+  "sms",
+  "email",
+  "in-store",
+]);
+export type CampaignChannel = z.infer<typeof CampaignChannelSchema>;
+
+export const CampaignSchema = z.object({
+  id: z.string(),
+  shopId: z.string(),
+  name: z.string(),
+  channel: CampaignChannelSchema,
+  segmentId: z.string().nullable().optional(),
+  segmentName: z.string().nullable().optional(),
+  audience: AudienceTypeSchema,
+  filters: SegmentFiltersSchema,
+  message: z.string().default(""),
+  offerCode: z.string().default(""),
+  status: CampaignStatusSchema,
+  scheduledAt: z.string().nullable().optional(),
+  notes: z.string().default(""),
+  audienceCount: z.number().int().nonnegative().default(0),
+  sentCount: z.number().int().nonnegative().default(0),
+  pendingCount: z.number().int().nonnegative().default(0),
+  createdAt: z.string().optional(),
+});
+export type Campaign = z.infer<typeof CampaignSchema>;
+
+export const CampaignRecipientSchema = z.object({
+  id: z.string(),
+  campaignId: z.string(),
+  name: z.string().default(""),
+  phone: z.string().default(""),
+  email: z.string().default(""),
+  status: z.string(),
+  sentAt: z.string().nullable().optional(),
+  error: z.string().nullable().optional(),
+});
+export type CampaignRecipient = z.infer<typeof CampaignRecipientSchema>;
 
 /* ------------------------------------------------------------------ */
 /* Staff, auth & permissions (seller app)                              */
