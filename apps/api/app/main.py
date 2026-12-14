@@ -14,6 +14,7 @@ from app.routers import (
     customers,
     imports,
     inventory,
+    leads,
     ops,
     pos_returns,
     pos_sales,
@@ -60,6 +61,7 @@ api_prefix = "/api/v1"
 app.include_router(shops.router, prefix=api_prefix)
 app.include_router(products.router, prefix=api_prefix)
 app.include_router(customers.router, prefix=api_prefix)
+app.include_router(leads.router, prefix=api_prefix)
 app.include_router(auth.router, prefix=api_prefix)
 app.include_router(staff.router, prefix=api_prefix)
 app.include_router(imports.router, prefix=api_prefix)

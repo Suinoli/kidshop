@@ -265,6 +265,50 @@ class CustomerTag(Base, TimestampMixin):
     customer: Mapped[Customer] = relationship(back_populates="tag_rows")
 
 
+class Lead(Base, TimestampMixin):
+    """A potential customer captured from any source, before conversion."""
+
+    __tablename__ = "leads"
+    __table_args__ = (
+        Index("ix_leads_shop_stage", "shop_id", "stage"),
+        Index("ix_leads_shop_phone", "shop_id", "phone"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    company: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Where the lead came from (instagram, whatsapp, walk-in, referral, form…).
+    source: Mapped[str] = mapped_column(String(64), default="manual")
+    # new | contacted | qualified | converted | lost
+    stage: Mapped[str] = mapped_column(String(24), default="new", index=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tags_text: Mapped[str | None] = mapped_column("tags", String(255), nullable=True)
+    assigned_employee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+    customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customers.id", ondelete="SET NULL"), nullable=True
+    )
+    converted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_contacted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    @property
+    def tags(self) -> list[str]:
+        if self.tags_text:
+            return [t.strip() for t in self.tags_text.split(",") if t.strip()]
+        return []
+
+
 class Employee(Base, TimestampMixin):
     __tablename__ = "employees"
 

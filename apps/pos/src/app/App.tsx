@@ -4,6 +4,7 @@ import { useAuthStore, useCartStore } from "@shopkid/state";
 import { BillingView } from "./views/BillingView";
 import { CrmView } from "./views/CrmView";
 import { CrossStoreView } from "./views/CrossStoreView";
+import { LeadsView } from "./views/LeadsView";
 import { AssistedOrdersView } from "./views/AssistedOrdersView";
 import { LoginView } from "./views/LoginView";
 import { ProductView } from "./views/ProductView";
@@ -13,6 +14,7 @@ import { SettingsView } from "./views/SettingsView";
 type Tab =
   | "billing"
   | "crm"
+  | "leads"
   | "cross-store"
   | "sales"
   | "products"
@@ -24,6 +26,7 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "sales", label: "Orders", icon: "📋" },
   { key: "products", label: "Products", icon: "👕" },
   { key: "crm", label: "CRM", icon: "👥" },
+  { key: "leads", label: "Leads", icon: "🎯" },
   { key: "cross-store", label: "Cross-store", icon: "🔄" },
   { key: "assisted", label: "Assisted", icon: "📦" },
   { key: "settings", label: "Settings", icon: "⚙️" },
@@ -119,6 +122,7 @@ export default function App() {
         <main className="main">
           {tab === "billing" && <BillingView shopId={shopId} />}
           {tab === "crm" && <CrmView shopId={shopId} />}
+          {tab === "leads" && <LeadsView shopId={shopId} />}
           {tab === "cross-store" && <CrossStoreView shopId={shopId} />}
           {tab === "sales" && canViewSales && <SalesView shopId={shopId} />}
           {tab === "products" && canManageProducts && <ProductView shopId={shopId} />}

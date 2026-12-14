@@ -169,6 +169,54 @@ export const CustomerSummarySchema = z.object({
 export type CustomerSummary = z.infer<typeof CustomerSummarySchema>;
 
 /* ------------------------------------------------------------------ */
+/* Leads (potential customers)                                         */
+/* ------------------------------------------------------------------ */
+
+export const LeadStageSchema = z.enum([
+  "new",
+  "contacted",
+  "qualified",
+  "converted",
+  "lost",
+]);
+export type LeadStage = z.infer<typeof LeadStageSchema>;
+
+export const LeadSchema = z.object({
+  id: z.string(),
+  shopId: z.string(),
+  name: z.string(),
+  phone: z.string().optional(),
+  email: z.string().optional(),
+  company: z.string().optional(),
+  city: z.string().optional(),
+  source: z.string().default("manual"),
+  stage: LeadStageSchema,
+  notes: z.string().optional(),
+  tags: z.array(z.string()).default([]),
+  assignedEmployeeId: z.string().nullable().optional(),
+  customerId: z.string().nullable().optional(),
+  convertedAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+});
+export type Lead = z.infer<typeof LeadSchema>;
+
+export const LeadSummarySchema = z.object({
+  total: z.number().int().nonnegative(),
+  new: z.number().int().nonnegative(),
+  contacted: z.number().int().nonnegative(),
+  qualified: z.number().int().nonnegative(),
+  converted: z.number().int().nonnegative(),
+  lost: z.number().int().nonnegative(),
+});
+export type LeadSummary = z.infer<typeof LeadSummarySchema>;
+
+export const LeadSourceSchema = z.object({
+  source: z.string(),
+  count: z.number().int().nonnegative(),
+});
+export type LeadSource = z.infer<typeof LeadSourceSchema>;
+
+/* ------------------------------------------------------------------ */
 /* Staff, auth & permissions (seller app)                              */
 /* ------------------------------------------------------------------ */
 

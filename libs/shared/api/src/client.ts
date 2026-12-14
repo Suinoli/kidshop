@@ -9,6 +9,9 @@ import {
   PosSaleSchema,
   ProductSchema,
   LedgerEntrySchema,
+  LeadSchema,
+  LeadSummarySchema,
+  LeadSourceSchema,
   LowStockSchema,
   StockRowSchema,
   PayoutInfoSchema,
@@ -31,6 +34,10 @@ import {
   type BusinessType,
   type FulfillmentOption,
   type LedgerEntry,
+  type Lead,
+  type LeadStage,
+  type LeadSummary,
+  type LeadSource,
   type LowStock,
   type StockRow,
   type PayoutInfo,
@@ -588,6 +595,160 @@ export async function fetchCustomerTags(
   return apiRequest<CustomerTagStat[]>(
     `/customers/tags?shop_id=${encodeURIComponent(shopId)}`,
   );
+}
+
+/* ------------------------------- Leads ------------------------------- */
+
+interface ApiLead {
+  id: number;
+  shop_id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  company: string | null;
+  city: string | null;
+  source: string;
+  stage: string;
+  notes: string | null;
+  tags: string[] | string | null;
+  assigned_employee_id: number | null;
+  customer_id: number | null;
+  converted_at: string | null;
+  last_contacted_at: string | null;
+  created_at: string;
+}
+
+function mapLead(lead: ApiLead): Lead {
+  return LeadSchema.parse({
+    id: String(lead.id),
+    shopId: lead.shop_id,
+    name: lead.name,
+    phone: lead.phone ?? undefined,
+    email: lead.email ?? undefined,
+    company: lead.company ?? undefined,
+    city: lead.city ?? undefined,
+    source: lead.source ?? "manual",
+    stage: lead.stage as LeadStage,
+    notes: lead.notes ?? undefined,
+    tags: parseCustomerTags(lead.tags),
+    assignedEmployeeId:
+      lead.assigned_employee_id == null ? null : String(lead.assigned_employee_id),
+    customerId: lead.customer_id == null ? null : String(lead.customer_id),
+    convertedAt: lead.converted_at,
+    createdAt: lead.created_at,
+  });
+}
+
+export interface LeadInput {
+  name: string;
+  phone?: string;
+  email?: string;
+  company?: string;
+  city?: string;
+  source?: string;
+  stage?: LeadStage;
+  notes?: string;
+  tags?: string[];
+  assignedEmployeeId?: string;
+}
+
+function leadBody(input: Partial<LeadInput>) {
+  return {
+    name: input.name,
+    phone: input.phone,
+    email: input.email,
+    company: input.company,
+    city: input.city,
+    source: input.source,
+    stage: input.stage,
+    notes: input.notes,
+    tags: input.tags,
+    assigned_employee_id:
+      input.assignedEmployeeId === undefined || input.assignedEmployeeId === ""
+        ? undefined
+        : Number(input.assignedEmployeeId),
+  };
+}
+
+export async function fetchLeads(
+  shopId: string,
+  opts: {
+    q?: string;
+    page?: number;
+    pageSize?: number;
+    stage?: string;
+    source?: string;
+  } = {},
+): Promise<Page<Lead>> {
+  const { q = "", page = 1, pageSize = 50, stage = "", source = "" } = opts;
+  const params = new URLSearchParams({
+    shop_id: shopId,
+    limit: String(pageSize),
+    offset: String((page - 1) * pageSize),
+  });
+  if (q.trim()) params.set("q", q.trim());
+  if (stage.trim()) params.set("stage", stage.trim());
+  if (source.trim()) params.set("source", source.trim());
+  const response = await apiRequest<ApiPage<ApiLead>>(`/leads?${params.toString()}`);
+  return { ...response, items: response.items.map(mapLead) };
+}
+
+export async function fetchLeadSummary(shopId: string): Promise<LeadSummary> {
+  const summary = await apiRequest<{
+    total: number;
+    new: number;
+    contacted: number;
+    qualified: number;
+    converted: number;
+    lost: number;
+  }>(`/leads/summary?shop_id=${encodeURIComponent(shopId)}`);
+  return LeadSummarySchema.parse(summary);
+}
+
+export async function fetchLeadSources(shopId: string): Promise<LeadSource[]> {
+  const rows = await apiRequest<{ source: string; count: number }[]>(
+    `/leads/sources?shop_id=${encodeURIComponent(shopId)}`,
+  );
+  return rows.map((row) => LeadSourceSchema.parse(row));
+}
+
+export async function createLead(
+  shopId: string,
+  input: LeadInput,
+): Promise<Lead> {
+  const lead = await apiRequest<ApiLead>(
+    `/leads?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "POST", body: JSON.stringify(leadBody(input)) },
+  );
+  return mapLead(lead);
+}
+
+export async function updateLead(
+  shopId: string,
+  leadId: string,
+  input: Partial<LeadInput>,
+): Promise<Lead> {
+  const lead = await apiRequest<ApiLead>(`/leads/${leadId}`, {
+    method: "PATCH",
+    body: JSON.stringify(leadBody(input)),
+  });
+  return mapLead(lead);
+}
+
+export interface LeadConvertResult {
+  lead: Lead;
+  customer: Customer;
+}
+
+export async function convertLead(
+  shopId: string,
+  leadId: string,
+): Promise<LeadConvertResult> {
+  const result = await apiRequest<{ lead: ApiLead; customer: ApiCustomer }>(
+    `/leads/${leadId}/convert?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "POST" },
+  );
+  return { lead: mapLead(result.lead), customer: mapCustomer(result.customer) };
 }
 
 export async function fetchCustomerSummary(shopId: string) {

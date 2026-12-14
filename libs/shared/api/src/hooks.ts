@@ -11,6 +11,9 @@ import type {
   Customer,
   Employee,
   EmployeeStatus,
+  Lead,
+  LeadSummary,
+  LeadSource,
   LoginInput,
   ManagedProduct,
   PayoutInfo,
@@ -31,6 +34,12 @@ import {
   fetchCustomerSummary,
   fetchCustomers,
   fetchCustomerTags,
+  fetchLeads,
+  fetchLeadSummary,
+  fetchLeadSources,
+  createLead,
+  updateLead,
+  convertLead,
   fetchCategories,
   fetchManagedProducts,
   fetchTags,
@@ -79,6 +88,7 @@ import {
   type CreatePosSaleInput,
   type CustomerInput,
   type CustomerUpdateInput,
+  type LeadInput,
   type ImportReport,
   type ProductCategory,
   type ProductTag,
@@ -104,6 +114,16 @@ export const queryKeys = {
     ["customers", shopId, q, page, pageSize, tag] as const,
   customerTags: (shopId: string) => ["customer-tags", shopId] as const,
   customerSummary: (shopId: string) => ["customers-summary", shopId] as const,
+  leads: (
+    shopId: string,
+    q = "",
+    page = 1,
+    pageSize = 25,
+    stage = "",
+    source = "",
+  ) => ["leads", shopId, q, page, pageSize, stage, source] as const,
+  leadSummary: (shopId: string) => ["leads-summary", shopId] as const,
+  leadSources: (shopId: string) => ["leads-sources", shopId] as const,
   productSummary: (shopId: string) => ["products-summary", shopId] as const,
   crossStore: (query: string, shopId: string) => ["cross-store", shopId, query] as const,
   assistedOrders: (shopId: string) => ["assisted-orders", shopId] as const,
@@ -215,6 +235,37 @@ export function useCustomerTags(shopId: string) {
   return useQuery({
     queryKey: queryKeys.customerTags(shopId),
     queryFn: () => fetchCustomerTags(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useLeads(
+  shopId: string,
+  q = "",
+  page = 1,
+  pageSize = 25,
+  stage = "",
+  source = "",
+) {
+  return useQuery({
+    queryKey: queryKeys.leads(shopId, q, page, pageSize, stage, source),
+    queryFn: () => fetchLeads(shopId, { q, page, pageSize, stage, source }),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useLeadSummary(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.leadSummary(shopId),
+    queryFn: () => fetchLeadSummary(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useLeadSources(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.leadSources(shopId),
+    queryFn: () => fetchLeadSources(shopId),
     enabled: Boolean(shopId),
   });
 }
@@ -504,6 +555,56 @@ export function useUpdateCustomer(): UseMutationResult<
       queryClient.invalidateQueries({ queryKey: ["customers", customer.shopId] });
       queryClient.invalidateQueries({ queryKey: ["customers-summary", customer.shopId] });
       queryClient.invalidateQueries({ queryKey: ["customer-tags", customer.shopId] });
+    },
+  });
+}
+
+function invalidateLeadQueries(queryClient: ReturnType<typeof useQueryClient>, shopId: string) {
+  queryClient.invalidateQueries({ queryKey: ["leads", shopId] });
+  queryClient.invalidateQueries({ queryKey: ["leads-summary", shopId] });
+  queryClient.invalidateQueries({ queryKey: ["leads-sources", shopId] });
+}
+
+export function useCreateLead(): UseMutationResult<
+  Lead,
+  Error,
+  { shopId: string } & LeadInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, ...input }) => createLead(shopId, input),
+    onSuccess: (lead) => invalidateLeadQueries(queryClient, lead.shopId),
+  });
+}
+
+export function useUpdateLead(): UseMutationResult<
+  Lead,
+  Error,
+  { shopId: string; leadId: string } & Partial<LeadInput>
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, leadId, ...input }) => updateLead(shopId, leadId, input),
+    onSuccess: (lead) => invalidateLeadQueries(queryClient, lead.shopId),
+  });
+}
+
+export function useConvertLead(): UseMutationResult<
+  Awaited<ReturnType<typeof convertLead>>,
+  Error,
+  { shopId: string; leadId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, leadId }) => convertLead(shopId, leadId),
+    onSuccess: (result) => {
+      invalidateLeadQueries(queryClient, result.lead.shopId);
+      // A conversion may create or enrich a customer.
+      queryClient.invalidateQueries({ queryKey: ["customers", result.customer.shopId] });
+      queryClient.invalidateQueries({
+        queryKey: ["customers-summary", result.customer.shopId],
+      });
+      queryClient.invalidateQueries({ queryKey: ["customer-tags", result.customer.shopId] });
     },
   });
 }

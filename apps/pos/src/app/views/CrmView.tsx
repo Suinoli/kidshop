@@ -7,14 +7,8 @@ import {
 } from "@shopkid/api";
 import type { Customer } from "@shopkid/schemas";
 import { formatINR } from "@shopkid/state";
-import {
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  useReactTable,
-  type ColumnDef,
-  type SortingState,
-} from "@tanstack/react-table";
+import { DataTable } from "@shopkid/ui";
+import type { ColumnDef } from "@tanstack/react-table";
 
 function fmtDate(iso: string) {
   const d = new Date(iso);
@@ -56,7 +50,6 @@ export function CrmView({ shopId }: { shopId: string }) {
   );
   const { data: summary } = useCustomerSummary(shopId);
   const { data: tagStats } = useCustomerTags(shopId);
-  const [sorting, setSorting] = useState<SortingState>([{ id: "lastVisit", desc: true }]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [draft, setDraft] = useState<CustomerDraft | null>(null);
@@ -197,6 +190,8 @@ export function CrmView({ shopId }: { shopId: string }) {
       {
         id: "actions",
         header: "",
+        enableSorting: false,
+        enableHiding: false,
         cell: (info) => (
           <button
             className="btn tiny"
@@ -213,15 +208,6 @@ export function CrmView({ shopId }: { shopId: string }) {
     ],
     [],
   );
-
-  const table = useReactTable({
-    data: rows,
-    columns,
-    state: { sorting },
-    onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-  });
 
   const selected = rows.find((c) => c.id === selectedId) ?? null;
 
@@ -250,90 +236,52 @@ export function CrmView({ shopId }: { shopId: string }) {
         <div className="panel">
           <div className="panel-head">
             <h2>Customers · per-shop relationship</h2>
-            <div className="panel-head-actions">
-              <select
-                className="search compact"
-                value={tagFilter}
-                onChange={(e) => setTagFilter(e.target.value)}
-              >
-                <option value="">All tags</option>
-                {(tagStats ?? []).map((stat) => (
-                  <option key={stat.tag} value={stat.tag}>
-                    {stat.tag} ({stat.count})
-                  </option>
-                ))}
-              </select>
-              <input
-                className="search compact"
-                placeholder="Search name, phone or tag…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
           </div>
-          {isLoading ? (
-            <p className="muted pad">Loading customers…</p>
-          ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  {table.getHeaderGroups().map((hg) => (
-                    <tr key={hg.id}>
-                      {hg.headers.map((header) => (
-                        <th key={header.id} onClick={header.column.getToggleSortingHandler()}>
-                          {flexRender(header.column.columnDef.header, header.getContext())}
-                          {{ asc: " ▲", desc: " ▼" }[header.column.getIsSorted() as string] ?? ""}
-                        </th>
-                      ))}
-                    </tr>
+          <DataTable
+            columns={columns}
+            data={rows}
+            isLoading={isLoading}
+            loadingText="Loading customers…"
+            emptyText="No customers for this shop yet."
+            getRowClassName={(customer) =>
+              customer.id === selectedId ? "selected" : undefined
+            }
+            onRowClick={(customer) => setSelectedId(customer.id)}
+            config={{
+              enableFiltering: false,
+              enableSorting: true,
+              enableColumnVisibility: true,
+              initialSorting: [{ id: "lastVisit", desc: true }],
+              serverPagination: {
+                totalItems: listTotal,
+                currentPage: page,
+                pageSize: PAGE_SIZE,
+                onPageChange: (nextPage) => setPage(nextPage),
+              },
+            }}
+            renderFilters={() => (
+              <>
+                <select
+                  className="search compact"
+                  value={tagFilter}
+                  onChange={(e) => setTagFilter(e.target.value)}
+                >
+                  <option value="">All tags</option>
+                  {(tagStats ?? []).map((stat) => (
+                    <option key={stat.tag} value={stat.tag}>
+                      {stat.tag} ({stat.count})
+                    </option>
                   ))}
-                </thead>
-                <tbody>
-                  {table.getRowModel().rows.map((row) => (
-                    <tr
-                      key={row.id}
-                      className={row.original.id === selectedId ? "selected" : ""}
-                      onClick={() => setSelectedId(row.original.id)}
-                    >
-                      {row.getVisibleCells().map((cell) => (
-                        <td key={cell.id}>
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                  {!table.getRowModel().rows.length && (
-                    <tr>
-                      <td colSpan={columns.length} className="muted center pad">
-                        No customers for this shop yet.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <div className="pager">
-            <span className="muted tiny">
-              {listTotal
-                ? `${(customerPage?.offset ?? 0) + 1}–${Math.min((customerPage?.offset ?? 0) + PAGE_SIZE, listTotal)} of ${listTotal}`
-                : "0"}{" "}
-              customers
-            </span>
-            <div className="pager-buttons">
-              <button className="btn tiny" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                Prev
-              </button>
-              <span className="muted tiny">Page {page}</span>
-              <button
-                className="btn tiny"
-                disabled={page * PAGE_SIZE >= listTotal}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Next
-              </button>
-            </div>
-          </div>
+                </select>
+                <input
+                  className="search compact"
+                  placeholder="Search name, phone or tag…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </>
+            )}
+          />
         </div>
       </section>
 

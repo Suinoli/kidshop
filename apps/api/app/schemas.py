@@ -164,6 +164,13 @@ class CustomerCreate(BaseModel):
     # Accepts a list of tags or a legacy comma-separated string.
     tags: list[str] | str | None = None
 
+    @field_validator("email", mode="before")
+    @classmethod
+    def _blank_email(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
 
 class CustomerUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
@@ -178,6 +185,88 @@ class CustomerUpdate(BaseModel):
     country: str | None = None
     notes: str | None = None
     tags: list[str] | str | None = None
+
+
+LeadStage = Literal["new", "contacted", "qualified", "converted", "lost"]
+
+
+class LeadOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    name: str
+    phone: str | None = None
+    email: str | None = None
+    company: str | None = None
+    city: str | None = None
+    source: str = "manual"
+    stage: str = "new"
+    notes: str | None = None
+    tags: list[str] = []
+    assigned_employee_id: int | None = None
+    customer_id: int | None = None
+    converted_at: datetime | None = None
+    last_contacted_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class LeadCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    phone: str | None = None
+    email: EmailStr | None = None
+    company: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=120)
+    source: str = Field(default="manual", max_length=64)
+    stage: LeadStage = "new"
+    notes: str | None = None
+    tags: list[str] | str | None = None
+    assigned_employee_id: int | None = None
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _blank_email(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+
+class LeadUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    phone: str | None = None
+    email: str | None = None
+    company: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=120)
+    source: str | None = Field(default=None, max_length=64)
+    stage: LeadStage | None = None
+    notes: str | None = None
+    tags: list[str] | str | None = None
+    assigned_employee_id: int | None = None
+
+
+class LeadPage(BaseModel):
+    items: list[LeadOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class LeadSummaryOut(BaseModel):
+    total: int
+    new: int
+    contacted: int
+    qualified: int
+    converted: int
+    lost: int
+
+
+class LeadSourceOut(BaseModel):
+    source: str
+    count: int
+
+
+class LeadConvertOut(BaseModel):
+    lead: LeadOut
+    customer: CustomerOut
 
 
 class EmployeeOut(BaseModel):
