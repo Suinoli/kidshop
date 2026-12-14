@@ -99,9 +99,13 @@ class CustomerOut(BaseModel):
     phone: str | None = None
     email: str | None = None
     company: str | None = None
+    address_line1: str | None = None
+    address_line2: str | None = None
     city: str | None = None
     state: str | None = None
-    tags: str | None = None
+    pincode: str | None = None
+    country: str | None = None
+    tags: list[str] = []
     notes: str | None = None
     opening_balance: float
     net_balance: float
@@ -111,6 +115,11 @@ class CustomerOut(BaseModel):
     orders: int
     total_spend: float
     last_visit: datetime | None = None
+
+
+class CustomerTagOut(BaseModel):
+    tag: str
+    count: int
 
 
 class CustomerSummaryOut(BaseModel):
@@ -144,13 +153,31 @@ class CustomerCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     phone: str | None = None
     email: EmailStr | None = None
+    company: str | None = None
+    address_line1: str | None = None
+    address_line2: str | None = None
+    city: str | None = None
+    state: str | None = None
+    pincode: str | None = None
+    country: str | None = None
     notes: str | None = None
-    tags: str | None = None
+    # Accepts a list of tags or a legacy comma-separated string.
+    tags: list[str] | str | None = None
 
 
 class CustomerUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     phone: str | None = None
+    email: str | None = None
+    company: str | None = None
+    address_line1: str | None = None
+    address_line2: str | None = None
+    city: str | None = None
+    state: str | None = None
+    pincode: str | None = None
+    country: str | None = None
+    notes: str | None = None
+    tags: list[str] | str | None = None
 
 
 class EmployeeOut(BaseModel):

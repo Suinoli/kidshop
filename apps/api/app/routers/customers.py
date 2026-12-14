@@ -1,19 +1,21 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from datetime import datetime, timezone
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_db
 from app.deps import get_current_employee
-from app.models import Customer, Employee
+from app.models import Customer, CustomerTag, Employee
 from app.schemas import (
     CustomerCreate,
     CustomerOut,
     CustomerPage,
     CustomerSummaryOut,
+    CustomerTagOut,
     CustomerUpdate,
 )
 from app.services.common import normalize_phone
+from app.services.customer_tags import apply_customer_tags, normalize_tags
 
 router = APIRouter(prefix="/customers", tags=["customers"])
 
@@ -22,6 +24,7 @@ router = APIRouter(prefix="/customers", tags=["customers"])
 def list_customers(
     shop_id: str = Query("s1"),
     q: str = Query("", max_length=120),
+    tag: str = Query("", max_length=60),
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
@@ -29,10 +32,15 @@ def list_customers(
     conditions = [Customer.shop_id == shop_id]
     if q:
         digits = normalize_phone(q)
-        matches = [Customer.name.ilike(f"%{q}%")]
+        matches = [
+            Customer.name.ilike(f"%{q}%"),
+            Customer.tag_rows.any(CustomerTag.tag.ilike(f"%{q}%")),
+        ]
         if digits:
             matches.append(Customer.phone.ilike(f"%{digits}%"))
         conditions.append(or_(*matches))
+    if tag.strip():
+        conditions.append(Customer.tag_rows.any(CustomerTag.tag == tag.strip()))
 
     total = (
         db.scalar(select(func.count()).select_from(Customer).where(*conditions)) or 0
@@ -40,6 +48,7 @@ def list_customers(
     stmt = (
         select(Customer)
         .where(*conditions)
+        .options(selectinload(Customer.tag_rows))
         .order_by(Customer.name)
         .limit(limit)
         .offset(offset)
@@ -86,9 +95,23 @@ def customer_summary(shop_id: str = Query("s1"), db: Session = Depends(get_db)):
     )
 
 
+@router.get("/tags", response_model=list[CustomerTagOut])
+def customer_tags(shop_id: str = Query("s1"), db: Session = Depends(get_db)):
+    """Distinct tags used by this shop, most-used first (for suggestions)."""
+    count = func.count(CustomerTag.id)
+    rows = db.execute(
+        select(CustomerTag.tag, count)
+        .join(Customer, Customer.id == CustomerTag.customer_id)
+        .where(Customer.shop_id == shop_id)
+        .group_by(CustomerTag.tag)
+        .order_by(count.desc(), CustomerTag.tag)
+    ).all()
+    return [CustomerTagOut(tag=tag, count=int(total)) for tag, total in rows]
+
+
 @router.get("/{customer_id}", response_model=CustomerOut)
 def get_customer(customer_id: int, db: Session = Depends(get_db)):
-    customer = db.get(Customer, customer_id)
+    customer = db.get(Customer, customer_id, options=[selectinload(Customer.tag_rows)])
     if customer is None:
         raise HTTPException(status_code=404, detail="Customer not found")
     return customer
@@ -121,9 +144,16 @@ def create_customer(
         name=payload.name.strip(),
         phone=phone,
         email=str(payload.email) if payload.email else None,
+        company=payload.company,
+        address_line1=payload.address_line1,
+        address_line2=payload.address_line2,
+        city=payload.city,
+        state=payload.state,
+        pincode=payload.pincode,
+        country=payload.country,
         notes=payload.notes,
-        tags=payload.tags,
     )
+    apply_customer_tags(customer, normalize_tags(payload.tags))
     db.add(customer)
     db.commit()
     db.refresh(customer)
@@ -137,12 +167,14 @@ def update_customer(
     db: Session = Depends(get_db),
     employee: Employee = Depends(get_current_employee),
 ):
-    """Edit a customer's contact details (name / phone)."""
-    customer = db.get(Customer, customer_id)
+    """Edit a customer's full profile, including multiple tags."""
+    customer = db.get(Customer, customer_id, options=[selectinload(Customer.tag_rows)])
     if customer is None:
         raise HTTPException(status_code=404, detail="Customer not found")
     if customer.shop_id != employee.shop_id:
         raise HTTPException(status_code=403, detail="Cross-shop access denied")
+
+    provided = payload.model_fields_set
 
     if payload.name is not None:
         name = payload.name.strip()
@@ -165,6 +197,25 @@ def update_customer(
                     status_code=409, detail="Customer with this phone exists"
                 )
         customer.phone = phone or None
+
+    for attr in (
+        "email",
+        "company",
+        "address_line1",
+        "address_line2",
+        "city",
+        "state",
+        "pincode",
+        "country",
+        "notes",
+    ):
+        if attr in provided:
+            value = getattr(payload, attr)
+            text = value.strip() if isinstance(value, str) else value
+            setattr(customer, attr, text or None)
+
+    if "tags" in provided:
+        apply_customer_tags(customer, normalize_tags(payload.tags))
 
     db.commit()
     db.refresh(customer)

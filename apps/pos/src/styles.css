@@ -658,6 +658,20 @@ input {
   padding-bottom: 14px;
 }
 
+.crm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.crm-tags .tag-chip {
+  cursor: default;
+}
+
+.detail-tags {
+  padding: 8px 16px 0;
+}
+
 .detail-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

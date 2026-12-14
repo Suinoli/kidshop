@@ -100,9 +100,13 @@ interface ApiCustomer {
   phone: string | null;
   email: string | null;
   company: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
   city: string | null;
   state: string | null;
-  tags: string | null;
+  pincode: string | null;
+  country: string | null;
+  tags: string[] | string | null;
   notes: string | null;
   opening_balance: number;
   net_balance: number;
@@ -288,18 +292,39 @@ function mapProduct(product: ApiProduct): Product {
   });
 }
 
+function parseCustomerTags(raw: string[] | string | null | undefined): string[] {
+  if (Array.isArray(raw)) return raw.map((t) => t.trim()).filter(Boolean);
+  if (typeof raw === "string") {
+    return raw
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
 function mapCustomer(customer: ApiCustomer): Customer {
+  const tags = parseCustomerTags(customer.tags);
   return CustomerSchema.parse({
     id: String(customer.id),
     shopId: customer.shop_id,
     name: customer.name,
     mobile: customer.phone ?? "",
+    email: customer.email ?? undefined,
+    company: customer.company ?? undefined,
+    addressLine1: customer.address_line1 ?? undefined,
+    addressLine2: customer.address_line2 ?? undefined,
+    city: customer.city ?? undefined,
+    state: customer.state ?? undefined,
+    pincode: customer.pincode ?? undefined,
+    country: customer.country ?? undefined,
+    tags,
     visits: customer.visits,
     lastVisit: customer.last_visit ?? "",
     memberSince: "",
     totalSpend: customer.total_spend,
     orders: customer.orders,
-    preferredCategory: customer.tags ?? "",
+    preferredCategory: tags.join(", "),
     notes: customer.notes ?? undefined,
     history: [],
   });
@@ -537,6 +562,7 @@ export async function fetchCustomers(
   q = "",
   page = 1,
   pageSize = 50,
+  tag = "",
 ): Promise<Page<Customer>> {
   const params = new URLSearchParams({
     shop_id: shopId,
@@ -544,10 +570,24 @@ export async function fetchCustomers(
     offset: String((page - 1) * pageSize),
   });
   if (q.trim()) params.set("q", q.trim());
+  if (tag.trim()) params.set("tag", tag.trim());
   const response = await apiRequest<ApiPage<ApiCustomer>>(
     `/customers?${params.toString()}`,
   );
   return { ...response, items: response.items.map(mapCustomer) };
+}
+
+export interface CustomerTagStat {
+  tag: string;
+  count: number;
+}
+
+export async function fetchCustomerTags(
+  shopId: string,
+): Promise<CustomerTagStat[]> {
+  return apiRequest<CustomerTagStat[]>(
+    `/customers/tags?shop_id=${encodeURIComponent(shopId)}`,
+  );
 }
 
 export async function fetchCustomerSummary(shopId: string) {
@@ -706,13 +746,47 @@ export async function fetchProductByBarcode(
   return mapProduct(product);
 }
 
+export interface CustomerInput {
+  name: string;
+  phone?: string;
+  email?: string;
+  company?: string;
+  addressLine1?: string;
+  addressLine2?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  country?: string;
+  notes?: string;
+  tags?: string[];
+}
+
+export type CustomerUpdateInput = Partial<CustomerInput>;
+
+function customerBody(input: CustomerUpdateInput) {
+  return {
+    name: input.name,
+    phone: input.phone,
+    email: input.email,
+    company: input.company,
+    address_line1: input.addressLine1,
+    address_line2: input.addressLine2,
+    city: input.city,
+    state: input.state,
+    pincode: input.pincode,
+    country: input.country,
+    notes: input.notes,
+    tags: input.tags,
+  };
+}
+
 export async function createCustomer(
   shopId: string,
-  input: { name: string; phone?: string; email?: string },
+  input: CustomerInput,
 ): Promise<Customer> {
   const customer = await apiRequest<ApiCustomer>(
     `/customers?shop_id=${encodeURIComponent(shopId)}`,
-    { method: "POST", body: JSON.stringify(input) },
+    { method: "POST", body: JSON.stringify(customerBody(input)) },
   );
   return mapCustomer(customer);
 }
@@ -795,11 +869,11 @@ export async function updatePosSale(
 export async function updateCustomer(
   shopId: string,
   customerId: string,
-  input: { name?: string; phone?: string },
+  input: CustomerUpdateInput,
 ): Promise<Customer> {
   const customer = await apiRequest<ApiCustomer>(
     `/customers/${customerId}?shop_id=${encodeURIComponent(shopId)}`,
-    { method: "PATCH", body: JSON.stringify(input) },
+    { method: "PATCH", body: JSON.stringify(customerBody(input)) },
   );
   return mapCustomer(customer);
 }

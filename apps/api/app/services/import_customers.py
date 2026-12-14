@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Customer, ImportBatch, Shop
+from app.services.customer_tags import apply_customer_tags, normalize_tags
 from app.schemas import ImportErrorItem, ImportReport
 from app.services.common import clean, normalize_phone, text_or_none, to_decimal
 
@@ -116,7 +117,9 @@ def import_customers(
             customer.state = text_or_none(row.get("Billing State"))
             customer.pincode = text_or_none(row.get("Billing Pincode"))
             customer.country = text_or_none(row.get("Billing Country"))
-            customer.tags = text_or_none(row.get("Group"))
+            apply_customer_tags(
+                customer, normalize_tags(text_or_none(row.get("Group")))
+            )
             customer.notes = text_or_none(row.get("Notes"))
             customer.opening_balance = to_decimal(row.get("Opening Balance"))
             customer.net_balance = to_decimal(row.get("Net Balance"))

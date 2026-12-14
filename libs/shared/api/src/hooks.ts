@@ -30,6 +30,7 @@ import {
   fetchCrossStoreAvailability,
   fetchCustomerSummary,
   fetchCustomers,
+  fetchCustomerTags,
   fetchCategories,
   fetchManagedProducts,
   fetchTags,
@@ -76,6 +77,8 @@ import {
   type ChannelConnection,
   type ChannelListing,
   type CreatePosSaleInput,
+  type CustomerInput,
+  type CustomerUpdateInput,
   type ImportReport,
   type ProductCategory,
   type ProductTag,
@@ -97,8 +100,9 @@ export const queryKeys = {
     ["products", shopId, q, page, pageSize] as const,
   managedProducts: (shopId: string, q = "", page = 1, pageSize = 25) =>
     ["managed-products", shopId, q, page, pageSize] as const,
-  customers: (shopId: string, q = "", page = 1, pageSize = 50) =>
-    ["customers", shopId, q, page, pageSize] as const,
+  customers: (shopId: string, q = "", page = 1, pageSize = 50, tag = "") =>
+    ["customers", shopId, q, page, pageSize, tag] as const,
+  customerTags: (shopId: string) => ["customer-tags", shopId] as const,
   customerSummary: (shopId: string) => ["customers-summary", shopId] as const,
   productSummary: (shopId: string) => ["products-summary", shopId] as const,
   crossStore: (query: string, shopId: string) => ["cross-store", shopId, query] as const,
@@ -198,10 +202,19 @@ export function useCustomers(
   q = "",
   page = 1,
   pageSize = 50,
+  tag = "",
 ) {
   return useQuery({
-    queryKey: queryKeys.customers(shopId, q, page, pageSize),
-    queryFn: () => fetchCustomers(shopId, q, page, pageSize),
+    queryKey: queryKeys.customers(shopId, q, page, pageSize, tag),
+    queryFn: () => fetchCustomers(shopId, q, page, pageSize, tag),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCustomerTags(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.customerTags(shopId),
+    queryFn: () => fetchCustomerTags(shopId),
     enabled: Boolean(shopId),
   });
 }
@@ -465,7 +478,7 @@ export function useCreatePosSale(): UseMutationResult<PosSale, Error, CreatePosS
 export function useCreateCustomer(): UseMutationResult<
   Customer,
   Error,
-  { shopId: string; name: string; phone?: string }
+  { shopId: string } & CustomerInput
 > {
   const queryClient = useQueryClient();
   return useMutation({
@@ -473,6 +486,7 @@ export function useCreateCustomer(): UseMutationResult<
     onSuccess: (customer) => {
       queryClient.invalidateQueries({ queryKey: ["customers", customer.shopId] });
       queryClient.invalidateQueries({ queryKey: ["customers-summary", customer.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["customer-tags", customer.shopId] });
     },
   });
 }
@@ -480,7 +494,7 @@ export function useCreateCustomer(): UseMutationResult<
 export function useUpdateCustomer(): UseMutationResult<
   Customer,
   Error,
-  { shopId: string; customerId: string; name?: string; phone?: string }
+  { shopId: string; customerId: string } & CustomerUpdateInput
 > {
   const queryClient = useQueryClient();
   return useMutation({
@@ -489,6 +503,7 @@ export function useUpdateCustomer(): UseMutationResult<
     onSuccess: (customer) => {
       queryClient.invalidateQueries({ queryKey: ["customers", customer.shopId] });
       queryClient.invalidateQueries({ queryKey: ["customers-summary", customer.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["customer-tags", customer.shopId] });
     },
   });
 }

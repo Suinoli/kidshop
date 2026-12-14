@@ -211,7 +211,9 @@ class Customer(Base, TimestampMixin):
     state: Mapped[str | None] = mapped_column(String(120), nullable=True)
     pincode: Mapped[str | None] = mapped_column(String(20), nullable=True)
     country: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    tags: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Legacy comma-separated tag text. Structured tags live in ``tag_rows``;
+    # this column is kept in sync for backwards compatibility.
+    tags_text: Mapped[str | None] = mapped_column("tags", String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     opening_balance: Mapped[Decimal] = mapped_column(
         Numeric(14, 2), default=Decimal("0")
@@ -229,7 +231,38 @@ class Customer(Base, TimestampMixin):
     )
 
     shop: Mapped[Shop] = relationship(back_populates="customers")
-    # NOTE: keep this class unchanged otherwise; contact edits update name/phone.
+    tag_rows: Mapped[list["CustomerTag"]] = relationship(
+        back_populates="customer",
+        cascade="all, delete-orphan",
+        order_by="CustomerTag.id",
+    )
+
+    @property
+    def tags(self) -> list[str]:
+        """Structured tags, falling back to the legacy comma-separated text."""
+        if self.tag_rows:
+            return [row.tag for row in self.tag_rows]
+        if self.tags_text:
+            return [t.strip() for t in self.tags_text.split(",") if t.strip()]
+        return []
+
+
+class CustomerTag(Base, TimestampMixin):
+    """A seller-defined tag attached to a customer (many tags per customer)."""
+
+    __tablename__ = "customer_tags"
+    __table_args__ = (
+        UniqueConstraint("customer_id", "tag", name="uq_customer_tag"),
+        Index("ix_customer_tags_tag", "tag"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    tag: Mapped[str] = mapped_column(String(60), nullable=False)
+
+    customer: Mapped[Customer] = relationship(back_populates="tag_rows")
 
 
 class Employee(Base, TimestampMixin):
