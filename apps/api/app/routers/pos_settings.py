@@ -46,6 +46,8 @@ def update_settings(
         )
     setting = get_or_create_setting(db, shop_id)
     setting.allow_cash_refund = payload.allow_cash_refund
+    setting.hide_out_of_stock_online = payload.hide_out_of_stock_online
+    setting.tax_inclusive = payload.tax_inclusive
     db.commit()
     db.refresh(setting)
     return setting

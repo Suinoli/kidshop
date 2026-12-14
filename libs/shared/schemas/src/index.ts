@@ -24,6 +24,7 @@ export const ProductVariantSchema = z.object({
   size: z.string(),
   stock: z.number().int().nonnegative(),
   barcode: z.string().nullable().optional(),
+  mrp: z.number().nonnegative().optional(),
 });
 export type ProductVariant = z.infer<typeof ProductVariantSchema>;
 
@@ -33,6 +34,8 @@ export const ProductSchema = z.object({
   name: z.string(),
   category: z.string(),
   price: z.number().nonnegative(),
+  mrp: z.number().nonnegative().optional(),
+  taxPercent: z.number().nonnegative().default(0),
   stock: z.number().int().nonnegative(),
   sizes: z.array(z.string()).min(1),
   variants: z.array(ProductVariantSchema).default([]),
@@ -51,6 +54,7 @@ export const ManagedVariantSchema = z.object({
   barcode: z.string().nullable().optional(),
   stock: z.number().int(),
   unitPrice: z.number(),
+  mrp: z.number().default(0),
 });
 export type ManagedVariant = z.infer<typeof ManagedVariantSchema>;
 
@@ -61,6 +65,7 @@ export const ManagedProductSchema = z.object({
   category: z.string().default(""),
   description: z.string().default(""),
   unitPrice: z.number().default(0),
+  mrp: z.number().default(0),
   priceWithTax: z.number().default(0),
   taxPercent: z.number().default(0),
   purchasePrice: z.number().default(0),
@@ -79,6 +84,7 @@ export const ManagedProductSchema = z.object({
   gender: z.string().default("unisex"),
   safetyInfo: z.string().default(""),
   moderationState: z.string().default("approved"),
+  tags: z.array(z.string()).default([]),
   variants: z.array(ManagedVariantSchema).default([]),
 });
 export type ManagedProduct = z.infer<typeof ManagedProductSchema>;

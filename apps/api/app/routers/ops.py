@@ -14,6 +14,7 @@ from app.schemas import (
     AuditEventOut,
     EventOutboxOut,
     FeatureFlagOut,
+    FeatureFlagUpdateIn,
     SizeTaxonomyOut,
 )
 from app.services.events import requeue
@@ -90,3 +91,19 @@ def list_feature_flags(
     employee: Employee = Depends(_admin),
 ):
     return list(db.scalars(select(FeatureFlag).order_by(FeatureFlag.key)))
+
+
+@router.patch("/feature-flags/{key}", response_model=FeatureFlagOut)
+def update_feature_flag(
+    key: str,
+    payload: FeatureFlagUpdateIn,
+    db: Session = Depends(get_db),
+    employee: Employee = Depends(_admin),
+):
+    flag = db.scalar(select(FeatureFlag).where(FeatureFlag.key == key))
+    if flag is None:
+        raise HTTPException(status_code=404, detail="Feature flag not found")
+    flag.enabled = payload.enabled
+    db.commit()
+    db.refresh(flag)
+    return flag

@@ -5,9 +5,10 @@ import { LoginView } from "./views/LoginView";
 import { OverviewView } from "./views/OverviewView";
 import { OnboardingView } from "./views/OnboardingView";
 import { InventoryView } from "./views/InventoryView";
+import { ChannelsView } from "./views/ChannelsView";
 import { StaffView } from "./views/StaffView";
 
-type View = "overview" | "onboarding" | "inventory" | "staff";
+type View = "overview" | "onboarding" | "inventory" | "channels" | "staff";
 
 const ROLE_LABEL: Record<string, string> = {
   store_admin: "Store admin",
@@ -83,6 +84,12 @@ export default function App() {
           >
             📦 Inventory
           </button>
+          <button
+            className={`side-link ${view === "channels" ? "active" : ""}`}
+            onClick={() => setView("channels")}
+          >
+            🛰️ Channels
+          </button>
           {canManageStaff && (
             <button
               className={`side-link ${view === "staff" ? "active" : ""}`}
@@ -108,6 +115,7 @@ export default function App() {
         {view === "overview" && <OverviewView employee={employee} shopName={shop?.name ?? ""} />}
         {view === "onboarding" && <OnboardingView canManage={canManageSettings} />}
         {view === "inventory" && <InventoryView canManage={canManageInventory} />}
+        {view === "channels" && <ChannelsView canManage={canManageSettings} />}
         {view === "staff" && canManageStaff && (
           <StaffView shopId={employee.shopId} canManage />
         )}

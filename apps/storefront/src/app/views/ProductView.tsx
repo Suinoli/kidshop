@@ -70,6 +70,15 @@ export function ProductView({ id }: { id: number }) {
         <p className="sf-muted">
           {data.brand || "Independent boutique"} · {data.ageRange || "All ages"}
         </p>
+        {data.tags.length > 0 && (
+          <div className="sf-tags">
+            {data.tags.map((tag) => (
+              <span key={tag} className="sf-tag">
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
 
         <div className="sf-pdp-price">
           <strong>{formatINR(variant?.price ?? data.price)}</strong>

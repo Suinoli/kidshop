@@ -36,6 +36,7 @@ export interface StoreProductSummary {
   discountPercent: number;
   image?: string | null;
   sizes: string[];
+  tags: string[];
   inStock: boolean;
   shop: StoreShop;
 }
@@ -91,6 +92,7 @@ export interface StoreProductFilters {
   ageRange?: string;
   gender?: string;
   size?: string;
+  tag?: string;
   minPrice?: number;
   maxPrice?: number;
   shopId?: string;
@@ -122,6 +124,7 @@ interface ApiStoreProduct {
   discount_percent: number;
   image: string | null;
   sizes: string[];
+  tags: string[];
   in_stock: boolean;
   shop: ApiStoreShop;
   description?: string;
@@ -192,6 +195,7 @@ function mapProduct(product: ApiStoreProduct): StoreProductSummary {
     discountPercent: product.discount_percent,
     image: product.image,
     sizes: product.sizes ?? [],
+    tags: product.tags ?? [],
     inStock: product.in_stock,
     shop: mapShop(product.shop),
   };
@@ -245,6 +249,7 @@ export async function fetchStoreProducts(
   if (filters.ageRange) params.set("age_range", filters.ageRange);
   if (filters.gender) params.set("gender", filters.gender);
   if (filters.size) params.set("size", filters.size);
+  if (filters.tag) params.set("tag", filters.tag);
   if (filters.minPrice !== undefined) params.set("min_price", String(filters.minPrice));
   if (filters.maxPrice !== undefined) params.set("max_price", String(filters.maxPrice));
   if (filters.shopId) params.set("shop_id", filters.shopId);

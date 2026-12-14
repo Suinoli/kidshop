@@ -28,6 +28,17 @@ def _reader(content: str) -> csv.DictReader:
     return reader
 
 
+def _optional_decimal(raw: object) -> Decimal | None:
+    """Parse an optional numeric column, returning None for blanks/invalid data."""
+    text = clean(raw)
+    if not text:
+        return None
+    try:
+        return Decimal(text.replace(",", ""))
+    except Exception:  # noqa: BLE001 - ignore malformed optional MRP
+        return None
+
+
 def import_products(
     db: Session,
     content: str,
@@ -100,6 +111,7 @@ def import_products(
             if description:
                 product.description = description
             product.unit_price = to_decimal(row.get("Unit Price"))
+            product.mrp = _optional_decimal(row.get("MRP"))
             product.price_with_tax = to_decimal(row.get("Price with Tax"))
             product.tax_percent = to_decimal(row.get("Tax"))
             product.discount_percent = to_decimal(row.get("Discount"))
@@ -143,6 +155,7 @@ def import_products(
             variant.raw_qty = raw_qty
             variant.stock = stock
             variant.unit_price = to_decimal(row.get("Unit Price"))
+            variant.mrp = _optional_decimal(row.get("MRP"))
         except Exception as exc:  # noqa: BLE001 - report per-row errors
             if len(report.errors) < MAX_ERRORS:
                 report.errors.append(ImportErrorItem(row=index, message=str(exc)))
