@@ -1135,3 +1135,81 @@ class Reservation(Base, TimestampMixin):
     expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class Segment(Base, TimestampMixin):
+    """A saved audience definition (customers or leads) for marketing."""
+
+    __tablename__ = "segments"
+    __table_args__ = (UniqueConstraint("shop_id", "name", name="uq_segment_shop_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    # customers | leads
+    audience: Mapped[str] = mapped_column(String(16), default="customers")
+    filters: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Campaign(Base, TimestampMixin):
+    """A marketing campaign targeting a segment/audience."""
+
+    __tablename__ = "campaigns"
+    __table_args__ = (Index("ix_campaigns_shop_status", "shop_id", "status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    # whatsapp | sms | email | in-store
+    channel: Mapped[str] = mapped_column(String(24), default="whatsapp")
+    segment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("segments.id", ondelete="SET NULL"), nullable=True
+    )
+    # Snapshot of the audience definition at creation time.
+    audience: Mapped[str] = mapped_column(String(16), default="customers")
+    filters: Mapped[dict] = mapped_column(JSON, default=dict)
+    message: Mapped[str] = mapped_column(Text, default="")
+    offer_code: Mapped[str] = mapped_column(String(40), default="")
+    # draft | scheduled | running | completed | cancelled
+    status: Mapped[str] = mapped_column(String(24), default="draft", index=True)
+    scheduled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by_employee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class CampaignRecipient(Base, TimestampMixin):
+    """A materialised audience member and delivery status for a campaign."""
+
+    __tablename__ = "campaign_recipients"
+    __table_args__ = (
+        Index("ix_campaign_recipients_campaign", "campaign_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_id: Mapped[int] = mapped_column(
+        ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customers.id", ondelete="SET NULL"), nullable=True
+    )
+    lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("leads.id", ondelete="SET NULL"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(String(255), default="")
+    phone: Mapped[str] = mapped_column(String(24), default="")
+    email: Mapped[str] = mapped_column(String(255), default="")
+    # pending | sent | failed | skipped
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    error: Mapped[str | None] = mapped_column(String(255), nullable=True)

@@ -575,6 +575,19 @@ input {
   grid-template-columns: repeat(5, 1fr);
 }
 
+.marketing-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.modal-grid .full {
+  grid-column: 1 / -1;
+}
+
+.modal-grid select[multiple] {
+  min-height: 76px;
+}
+
 .crm-grid {
   display: grid;
   grid-template-columns: 1.5fr 360px;

@@ -12,6 +12,11 @@ import {
   LeadSchema,
   LeadSummarySchema,
   LeadSourceSchema,
+  SegmentSchema,
+  SegmentPreviewSchema,
+  SegmentFiltersSchema,
+  CampaignSchema,
+  CampaignRecipientSchema,
   LowStockSchema,
   StockRowSchema,
   PayoutInfoSchema,
@@ -38,6 +43,14 @@ import {
   type LeadStage,
   type LeadSummary,
   type LeadSource,
+  type Segment,
+  type SegmentFilters,
+  type SegmentPreview,
+  type Campaign,
+  type CampaignRecipient,
+  type CampaignStatus,
+  type CampaignChannel,
+  type AudienceType,
   type LowStock,
   type StockRow,
   type PayoutInfo,
@@ -749,6 +762,372 @@ export async function convertLead(
     { method: "POST" },
   );
   return { lead: mapLead(result.lead), customer: mapCustomer(result.customer) };
+}
+
+/* --------------------------- Segments --------------------------- */
+
+interface ApiSegment {
+  id: number;
+  shop_id: string;
+  name: string;
+  description: string;
+  audience: string;
+  filters: Record<string, unknown>;
+  member_count: number;
+  created_at?: string | null;
+}
+
+function mapFiltersFromApi(
+  raw: Record<string, unknown> | null | undefined,
+): SegmentFilters {
+  const f = raw ?? {};
+  return SegmentFiltersSchema.parse({
+    tags: (f.tags as string[] | undefined) ?? [],
+    tagMatch: (f.tag_match as "any" | "all" | undefined) ?? "any",
+    city: (f.city as string | null | undefined) ?? null,
+    createdWithinDays: (f.created_within_days as number | null | undefined) ?? null,
+    minTotalSpend: (f.min_total_spend as number | null | undefined) ?? null,
+    maxTotalSpend: (f.max_total_spend as number | null | undefined) ?? null,
+    minOrders: (f.min_orders as number | null | undefined) ?? null,
+    maxOrders: (f.max_orders as number | null | undefined) ?? null,
+    minVisits: (f.min_visits as number | null | undefined) ?? null,
+    dormantDays: (f.dormant_days as number | null | undefined) ?? null,
+    stages: (f.stages as string[] | undefined) ?? [],
+    sources: (f.sources as string[] | undefined) ?? [],
+  });
+}
+
+function mapFiltersToApi(filters: Partial<SegmentFilters>) {
+  return {
+    tags: filters.tags ?? [],
+    tag_match: filters.tagMatch ?? "any",
+    city: filters.city || null,
+    created_within_days: filters.createdWithinDays ?? null,
+    min_total_spend: filters.minTotalSpend ?? null,
+    max_total_spend: filters.maxTotalSpend ?? null,
+    min_orders: filters.minOrders ?? null,
+    max_orders: filters.maxOrders ?? null,
+    min_visits: filters.minVisits ?? null,
+    dormant_days: filters.dormantDays ?? null,
+    stages: filters.stages ?? [],
+    sources: filters.sources ?? [],
+  };
+}
+
+function mapSegment(raw: ApiSegment): Segment {
+  return SegmentSchema.parse({
+    id: String(raw.id),
+    shopId: raw.shop_id,
+    name: raw.name,
+    description: raw.description ?? "",
+    audience: (raw.audience as AudienceType) ?? "customers",
+    filters: mapFiltersFromApi(raw.filters),
+    memberCount: raw.member_count ?? 0,
+    createdAt: raw.created_at ?? undefined,
+  });
+}
+
+export interface SegmentInput {
+  name: string;
+  description?: string;
+  audience?: AudienceType;
+  filters?: SegmentFilters;
+}
+
+export async function fetchSegments(shopId: string): Promise<Segment[]> {
+  const rows = await apiRequest<ApiSegment[]>(
+    `/segments?shop_id=${encodeURIComponent(shopId)}`,
+  );
+  return rows.map(mapSegment);
+}
+
+export async function createSegment(
+  shopId: string,
+  input: SegmentInput,
+): Promise<Segment> {
+  const row = await apiRequest<ApiSegment>(
+    `/segments?shop_id=${encodeURIComponent(shopId)}`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        name: input.name,
+        description: input.description ?? "",
+        audience: input.audience ?? "customers",
+        filters: mapFiltersToApi(input.filters ?? {}),
+      }),
+    },
+  );
+  return mapSegment(row);
+}
+
+export async function updateSegment(
+  shopId: string,
+  segmentId: string,
+  input: Partial<SegmentInput>,
+): Promise<Segment> {
+  const body: Record<string, unknown> = {};
+  if (input.name !== undefined) body.name = input.name;
+  if (input.description !== undefined) body.description = input.description;
+  if (input.audience !== undefined) body.audience = input.audience;
+  if (input.filters !== undefined) body.filters = mapFiltersToApi(input.filters);
+  const row = await apiRequest<ApiSegment>(`/segments/${segmentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+  return mapSegment(row);
+}
+
+export async function deleteSegment(
+  _shopId: string,
+  segmentId: string,
+): Promise<void> {
+  await apiRequest(`/segments/${segmentId}`, { method: "DELETE" });
+}
+
+interface ApiSegmentMember {
+  id: number;
+  name: string;
+  phone?: string | null;
+  email?: string | null;
+  city?: string | null;
+  tags?: string[];
+  detail?: string;
+  customer_id?: number | null;
+}
+
+interface ApiSegmentPreview {
+  total: number;
+  items: ApiSegmentMember[];
+}
+
+function mapSegmentPreview(raw: ApiSegmentPreview): SegmentPreview {
+  return SegmentPreviewSchema.parse({
+    total: raw.total ?? 0,
+    items: (raw.items ?? []).map((member) => ({
+      id: String(member.id),
+      name: member.name,
+      phone: member.phone ?? undefined,
+      email: member.email ?? undefined,
+      city: member.city ?? undefined,
+      tags: member.tags ?? [],
+      detail: member.detail ?? "",
+      customerId: member.customer_id == null ? null : String(member.customer_id),
+    })),
+  });
+}
+
+export async function previewSegment(
+  shopId: string,
+  input: { audience: AudienceType; filters: SegmentFilters; limit?: number },
+): Promise<SegmentPreview> {
+  const raw = await apiRequest<ApiSegmentPreview>(
+    `/segments/preview?shop_id=${encodeURIComponent(shopId)}`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        audience: input.audience,
+        filters: mapFiltersToApi(input.filters),
+        limit: input.limit ?? 10,
+      }),
+    },
+  );
+  return mapSegmentPreview(raw);
+}
+
+export async function fetchSegmentMembers(
+  _shopId: string,
+  segmentId: string,
+  limit = 50,
+): Promise<SegmentPreview> {
+  const raw = await apiRequest<ApiSegmentPreview>(
+    `/segments/${segmentId}/members?limit=${limit}`,
+  );
+  return mapSegmentPreview(raw);
+}
+
+/* --------------------------- Campaigns --------------------------- */
+
+interface ApiCampaign {
+  id: number;
+  shop_id: string;
+  name: string;
+  channel: string;
+  segment_id: number | null;
+  segment_name: string | null;
+  audience: string;
+  filters: Record<string, unknown>;
+  message: string;
+  offer_code: string;
+  status: string;
+  scheduled_at: string | null;
+  notes: string;
+  audience_count: number;
+  sent_count: number;
+  pending_count: number;
+  created_at?: string | null;
+}
+
+function mapCampaign(raw: ApiCampaign): Campaign {
+  return CampaignSchema.parse({
+    id: String(raw.id),
+    shopId: raw.shop_id,
+    name: raw.name,
+    channel: (raw.channel as CampaignChannel) ?? "whatsapp",
+    segmentId: raw.segment_id == null ? null : String(raw.segment_id),
+    segmentName: raw.segment_name ?? null,
+    audience: (raw.audience as AudienceType) ?? "customers",
+    filters: mapFiltersFromApi(raw.filters),
+    message: raw.message ?? "",
+    offerCode: raw.offer_code ?? "",
+    status: (raw.status as CampaignStatus) ?? "draft",
+    scheduledAt: raw.scheduled_at,
+    notes: raw.notes ?? "",
+    audienceCount: raw.audience_count ?? 0,
+    sentCount: raw.sent_count ?? 0,
+    pendingCount: raw.pending_count ?? 0,
+    createdAt: raw.created_at ?? undefined,
+  });
+}
+
+export interface CampaignInput {
+  name: string;
+  channel?: CampaignChannel;
+  segmentId?: string | null;
+  audience?: AudienceType;
+  filters?: SegmentFilters;
+  message?: string;
+  offerCode?: string;
+  scheduledAt?: string | null;
+  notes?: string;
+  status?: CampaignStatus;
+}
+
+function campaignBody(input: Partial<CampaignInput>) {
+  const body: Record<string, unknown> = {};
+  if (input.name !== undefined) body.name = input.name;
+  if (input.channel !== undefined) body.channel = input.channel;
+  if (input.segmentId !== undefined)
+    body.segment_id =
+      input.segmentId === null || input.segmentId === ""
+        ? null
+        : Number(input.segmentId);
+  if (input.audience !== undefined) body.audience = input.audience;
+  if (input.filters !== undefined) body.filters = mapFiltersToApi(input.filters);
+  if (input.message !== undefined) body.message = input.message;
+  if (input.offerCode !== undefined) body.offer_code = input.offerCode;
+  if (input.scheduledAt !== undefined)
+    body.scheduled_at = input.scheduledAt || null;
+  if (input.notes !== undefined) body.notes = input.notes;
+  if (input.status !== undefined) body.status = input.status;
+  return body;
+}
+
+export async function fetchCampaigns(
+  shopId: string,
+  status = "",
+): Promise<Campaign[]> {
+  const params = new URLSearchParams({ shop_id: shopId });
+  if (status.trim()) params.set("status", status.trim());
+  const rows = await apiRequest<ApiCampaign[]>(
+    `/campaigns?${params.toString()}`,
+  );
+  return rows.map(mapCampaign);
+}
+
+export async function createCampaign(
+  shopId: string,
+  input: CampaignInput,
+): Promise<Campaign> {
+  const raw = await apiRequest<ApiCampaign>(
+    `/campaigns?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "POST", body: JSON.stringify(campaignBody(input)) },
+  );
+  return mapCampaign(raw);
+}
+
+export async function updateCampaign(
+  _shopId: string,
+  campaignId: string,
+  input: Partial<CampaignInput>,
+): Promise<Campaign> {
+  const raw = await apiRequest<ApiCampaign>(`/campaigns/${campaignId}`, {
+    method: "PATCH",
+    body: JSON.stringify(campaignBody(input)),
+  });
+  return mapCampaign(raw);
+}
+
+export async function deleteCampaign(
+  _shopId: string,
+  campaignId: string,
+): Promise<void> {
+  await apiRequest(`/campaigns/${campaignId}`, { method: "DELETE" });
+}
+
+export async function previewCampaignAudience(
+  _shopId: string,
+  campaignId: string,
+  limit = 10,
+): Promise<SegmentPreview> {
+  const raw = await apiRequest<ApiSegmentPreview>(
+    `/campaigns/${campaignId}/preview?limit=${limit}`,
+  );
+  return mapSegmentPreview(raw);
+}
+
+export async function fetchCampaignRecipients(
+  _shopId: string,
+  campaignId: string,
+): Promise<CampaignRecipient[]> {
+  const rows = await apiRequest<
+    {
+      id: number;
+      campaign_id: number;
+      name: string;
+      phone: string;
+      email: string;
+      status: string;
+      sent_at: string | null;
+      error: string | null;
+    }[]
+  >(`/campaigns/${campaignId}/recipients`);
+  return rows.map((row) =>
+    CampaignRecipientSchema.parse({
+      id: String(row.id),
+      campaignId: String(row.campaign_id),
+      name: row.name ?? "",
+      phone: row.phone ?? "",
+      email: row.email ?? "",
+      status: row.status,
+      sentAt: row.sent_at,
+      error: row.error,
+    }),
+  );
+}
+
+export interface CampaignDispatchResult {
+  campaign: Campaign;
+  recipientsTotal: number;
+  sent: number;
+  failed: number;
+}
+
+export async function dispatchCampaign(
+  _shopId: string,
+  campaignId: string,
+): Promise<CampaignDispatchResult> {
+  const raw = await apiRequest<{
+    campaign: ApiCampaign;
+    recipients_total: number;
+    sent: number;
+    failed: number;
+  }>(`/campaigns/${campaignId}/dispatch`, { method: "POST" });
+  return {
+    campaign: mapCampaign(raw.campaign),
+    recipientsTotal: raw.recipients_total,
+    sent: raw.sent,
+    failed: raw.failed,
+  };
 }
 
 export async function fetchCustomerSummary(shopId: string) {
