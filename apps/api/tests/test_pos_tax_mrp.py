@@ -1,0 +1,85 @@
+from decimal import Decimal
+
+from app.models import Employee, PosSetting, Product, ProductVariant
+from app.routers.pos_sales import create_pos_sale
+from app.schemas import PosSaleCreate
+
+
+def _employee(db) -> Employee:
+    employee = Employee(
+        shop_id="s1",
+        name="Tax Cashier",
+        email="tax-cashier@example.test",
+        role="cashier",
+        permissions=["pos.billing"],
+    )
+    db.add(employee)
+    db.commit()
+    db.refresh(employee)
+    return employee
+
+
+def _product(db) -> Product:
+    product = Product(
+        shop_id="s1",
+        name="Tax Tee",
+        category="Tops",
+        unit_price=Decimal("90"),
+        mrp=Decimal("110"),
+        tax_percent=Decimal("10"),
+        status="active",
+    )
+    product.variants.append(
+        ProductVariant(size="S", stock=5, raw_qty=5, unit_price=90, mrp=None)
+    )
+    product.variants.append(
+        ProductVariant(size="XL", stock=5, raw_qty=5, unit_price=90, mrp=Decimal("220"))
+    )
+    db.add(product)
+    db.commit()
+    db.refresh(product)
+    return product
+
+
+def _sell(db, employee, product, size: str):
+    return create_pos_sale(
+        PosSaleCreate(items=[{"product_id": product.id, "size": size, "qty": 1}]),
+        db=db,
+        employee=employee,
+    )
+
+
+def test_inclusive_tax_uses_variant_mrp_and_extracts_tax(db):
+    """Default tax-inclusive: MRP already contains tax from product.tax_percent."""
+    employee = _employee(db)
+    product = _product(db)
+
+    sale = _sell(db, employee, product, "XL")
+    # Variant MRP 220 @ 10% inclusive -> tax = 220 * 10 / 110 = 20.
+    assert float(sale.subtotal) == 220.0
+    assert float(sale.tax) == 20.0
+    assert float(sale.total) == 220.0
+
+
+def test_variant_without_mrp_falls_back_to_product_mrp(db):
+    employee = _employee(db)
+    product = _product(db)
+
+    sale = _sell(db, employee, product, "S")
+    # Product MRP 110 @ 10% inclusive -> tax = 10.
+    assert float(sale.subtotal) == 110.0
+    assert float(sale.tax) == 10.0
+    assert float(sale.total) == 110.0
+
+
+def test_exclusive_tax_adds_tax_on_top_of_mrp(db):
+    employee = _employee(db)
+    product = _product(db)
+    db.add(PosSetting(shop_id="s1", tax_inclusive=False))
+    db.commit()
+
+    sale = _sell(db, employee, product, "XL")
+    # Variant MRP 220 @ 10% exclusive -> tax = 22, total = 242.
+    assert float(sale.subtotal) == 220.0
+    assert float(sale.tax) == 22.0
+    assert float(sale.total) == 242.0

@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import (
     JSON,
     Boolean,
+    Column,
     Date,
     DateTime,
     ForeignKey,
@@ -11,6 +12,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Table,
     Text,
     UniqueConstraint,
     func,
@@ -20,6 +22,22 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 class Base(DeclarativeBase):
     pass
+
+
+product_tags = Table(
+    "product_tags",
+    Base.metadata,
+    Column(
+        "product_id",
+        ForeignKey("products.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "tag_id",
+        ForeignKey("product_tags_meta.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
 
 
 class TimestampMixin:
@@ -65,6 +83,9 @@ class Product(Base, TimestampMixin):
     category: Mapped[str] = mapped_column(String(255), default="")
     description: Mapped[str] = mapped_column(Text, default="")
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    # Maximum Retail Price. When the POS tax-inclusive setting is on, the MRP
+    # already includes tax and the tax component is derived from ``tax_percent``.
+    mrp: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     price_with_tax: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=Decimal("0")
     )
@@ -109,6 +130,41 @@ class Product(Base, TimestampMixin):
     channel_listings: Mapped[list["ChannelListing"]] = relationship(
         back_populates="product", cascade="all, delete-orphan"
     )
+    tags: Mapped[list["Tag"]] = relationship(
+        secondary=product_tags, back_populates="products"
+    )
+
+
+class Category(Base, TimestampMixin):
+    """Seller-defined product category (per shop)."""
+
+    __tablename__ = "product_categories"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "name", name="uq_category_shop_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+
+
+class Tag(Base, TimestampMixin):
+    """Seller-defined tag that can be attached to many products."""
+
+    __tablename__ = "product_tags_meta"
+    __table_args__ = (UniqueConstraint("shop_id", "name", name="uq_tag_shop_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+
+    products: Mapped[list["Product"]] = relationship(
+        secondary=product_tags, back_populates="tags"
+    )
 
 
 class ProductVariant(Base, TimestampMixin):
@@ -128,6 +184,8 @@ class ProductVariant(Base, TimestampMixin):
     stock: Mapped[int] = mapped_column(Integer, default=0)
     raw_qty: Mapped[int] = mapped_column(Integer, default=0)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    # Variant-specific MRP. When null/zero the product-level MRP is used.
+    mrp: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
 
     product: Mapped[Product] = relationship(back_populates="variants")
 
@@ -352,6 +410,12 @@ class PosSetting(Base, TimestampMixin):
     )
     # When false, refunds must be issued as store credit instead of cash.
     allow_cash_refund: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Hide products with no in-stock variants from the public storefront.
+    hide_out_of_stock_online: Mapped[bool] = mapped_column(Boolean, default=False)
+    # When true (default), the MRP already includes tax and the tax component is
+    # extracted from the product's tax rate. When false, tax is added on top of
+    # the price (tax-exclusive).
+    tax_inclusive: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class PosReturn(Base, TimestampMixin):
@@ -820,12 +884,69 @@ class ChannelListing(Base, TimestampMixin):
     # draft | published | rejected | error
     status: Mapped[str] = mapped_column(String(16), default="draft")
     overrides: Mapped[dict] = mapped_column(JSON, default=dict)
+    external_listing_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     last_synced_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     error: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     product: Mapped[Product] = relationship(back_populates="channel_listings")
+
+
+class ChannelConnection(Base, TimestampMixin):
+    """Per-shop connection to an external marketplace (FR-EC-8, P1).
+
+    Connections are gated by feature flags; credentials are never stored here —
+    only a non-sensitive account reference for the marketplace seller account.
+    """
+
+    __tablename__ = "channel_connections"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "channel", name="uq_channel_connection"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # amazon | flipkart | myntra
+    channel: Mapped[str] = mapped_column(String(32), nullable=False)
+    # disconnected | connected | error
+    status: Mapped[str] = mapped_column(String(16), default="disconnected")
+    account_ref: Mapped[str] = mapped_column(String(120), default="")
+    auto_publish: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_sync_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    shop: Mapped[Shop] = relationship()
+
+
+class ChannelSyncLog(Base):
+    """Audit trail for channel listing publishes/sync attempts (FR-EC-8)."""
+
+    __tablename__ = "channel_sync_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    channel: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    # publish | unpublish | health | resync
+    action: Mapped[str] = mapped_column(String(24), nullable=False)
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id", ondelete="SET NULL"), nullable=True
+    )
+    # ok | failed
+    status: Mapped[str] = mapped_column(String(16), default="ok")
+    message: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class ModerationReview(Base):

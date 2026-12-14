@@ -4,6 +4,7 @@ import {
   useCreateCustomer,
   useCreatePosSale,
   useCustomers,
+  usePosSettings,
   useProducts,
   useShops,
   useStaff,
@@ -117,6 +118,8 @@ export function BillingView({ shopId }: { shopId: string }) {
   const shopName = shops?.find((shop) => shop.id === shopId)?.name ?? "ShopKid";
   const sessionEmployee = useAuthStore((s) => s.session?.employee);
   const { data: staff } = useStaff(shopId, true);
+  const { data: posSettings } = usePosSettings(shopId);
+  const taxInclusive = posSettings?.taxInclusive ?? true;
   const [salesEmployeeId, setSalesEmployeeId] = useState(
     sessionEmployee?.id ?? "",
   );
@@ -127,7 +130,7 @@ export function BillingView({ shopId }: { shopId: string }) {
     }
   }, [salesEmployeeId, sessionEmployee]);
 
-  const totals = cartTotals(lines, discount, discountType);
+  const totals = cartTotals(lines, discount, discountType, taxInclusive);
   const isSplit = payMethod === "Split";
   const splitTotal = Object.values(splitPayments).reduce(
     (sum, value) => sum + (Number(value) || 0),
@@ -257,7 +260,7 @@ export function BillingView({ shopId }: { shopId: string }) {
         paymentMethod: isSplit ? "Split" : payMethod,
         discountType,
         discountValue: discount,
-        taxPercent: 5,
+        taxPercent: 0,
         saleDate,
         note,
         payments,
@@ -581,7 +584,9 @@ export function BillingView({ shopId }: { shopId: string }) {
             <span>− {formatINRExact(totals.discount)}</span>
           </div>
           <div className="row">
-            <span>Tax (5%)</span>
+            <span>
+              Tax {taxInclusive ? "(included in MRP)" : "(exclusive)"}
+            </span>
             <span>{formatINRExact(totals.tax)}</span>
           </div>
           <div className="row total">

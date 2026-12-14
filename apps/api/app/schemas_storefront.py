@@ -45,6 +45,7 @@ class StoreProductSummary(BaseModel):
     discount_percent: float = 0
     image: str | None = None
     sizes: list[str] = []
+    tags: list[str] = []
     in_stock: bool
     shop: StoreShopOut
 
@@ -252,6 +253,19 @@ class StoreOrderEventOut(BaseModel):
     event: str
     message: str
     created_at: datetime
+
+
+class StoreOrderTransitionIn(BaseModel):
+    status: Literal[
+        "paid",
+        "reserved",
+        "picked",
+        "shipped",
+        "delivered",
+        "cancelled",
+        "returned",
+        "refunded",
+    ]
 
 
 class StoreOrderOut(BaseModel):

@@ -38,6 +38,7 @@ def test_public_catalog_and_pdp(db):
         age_range="",
         gender="",
         size="",
+        tag="",
         min_price=None,
         max_price=None,
         shop_id="",

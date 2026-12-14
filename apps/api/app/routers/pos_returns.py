@@ -17,7 +17,12 @@ from app.models import (
     PosSetting,
     ProductVariant,
 )
-from app.routers.pos_sales import _money, _prepare_lines
+from app.routers.pos_sales import (
+    _money,
+    _prepare_lines,
+    _sale_tax_inclusive,
+    _tax_for_lines,
+)
 from app.schemas import PosReturnCreate, PosReturnOut
 from app.services import inventory as inv
 from app.services.inventory import default_location_id
@@ -107,10 +112,18 @@ def create_return(
         except inv.StockError as exc:
             db.rollback()
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        exchange_tax = (exchange_subtotal * Decimal("5") / Decimal("100")).quantize(
-            MONEY
+        exchange_tax_inclusive = _sale_tax_inclusive(db, sale.shop_id)
+        exchange_tax = _tax_for_lines(
+            exchange_lines,
+            exchange_subtotal,
+            exchange_subtotal,
+            exchange_tax_inclusive,
         )
-        exchange_total = (exchange_subtotal + exchange_tax).quantize(MONEY)
+        exchange_total = (
+            exchange_subtotal
+            if exchange_tax_inclusive
+            else (exchange_subtotal + exchange_tax).quantize(MONEY)
+        )
         exchange_sale = PosSale(
             reference="PENDING",
             shop_id=sale.shop_id,
@@ -133,7 +146,12 @@ def create_return(
         db.flush()
         exchange_sale.reference = f"POS-{1000 + exchange_sale.id}"
         for line in exchange_lines:
-            db.add(PosSaleLine(sale_id=exchange_sale.id, **line))
+            db.add(
+                PosSaleLine(
+                    sale_id=exchange_sale.id,
+                    **{k: v for k, v in line.items() if k != "tax_percent"},
+                )
+            )
 
     refund_amount = Decimal("0")
     credit_amount = Decimal("0")

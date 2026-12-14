@@ -13,11 +13,15 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.db import get_db
+from app.deps import get_current_employee
 from app.models import (
+    Employee,
+    PosSetting,
     Product,
     ProductVariant,
     Promotion,
     Shop,
+    Tag,
     StoreCart,
     StoreCartItem,
     StoreOrder,
@@ -38,6 +42,7 @@ from app.schemas_storefront import (
     StoreOrderEventOut,
     StoreOrderLineOut,
     StoreOrderOut,
+    StoreOrderTransitionIn,
     StorePlaceIn,
     StoreProductDetail,
     StoreProductPage,
@@ -65,12 +70,28 @@ def _money(value: object) -> Decimal:
 router = APIRouter(prefix="/storefront", tags=["storefront"])
 
 
-def _base_conditions() -> list:
-    return [
+def _base_conditions(db: Session) -> list:
+    conditions = [
         Product.is_online.is_(True),
         Product.is_not_for_sale.is_(False),
         Product.moderation_state == "approved",
+        Product.status == "active",
     ]
+    hidden_shop_ids = list(
+        db.scalars(
+            select(PosSetting.shop_id).where(
+                PosSetting.hide_out_of_stock_online.is_(True)
+            )
+        )
+    )
+    if hidden_shop_ids:
+        conditions.append(
+            or_(
+                Product.shop_id.notin_(hidden_shop_ids),
+                Product.variants.any(ProductVariant.stock > 0),
+            )
+        )
+    return conditions
 
 
 def _summary(product: Product) -> StoreProductSummary:
@@ -89,6 +110,7 @@ def _summary(product: Product) -> StoreProductSummary:
         discount_percent=float(product.discount_percent),
         image=product.images[0].url if product.images else None,
         sizes=sizes,
+        tags=sorted(tag.name for tag in product.tags),
         in_stock=any(variant.stock > 0 for variant in product.variants),
         shop=StoreShopOut(
             id=product.shop.id,
@@ -140,13 +162,14 @@ def _query_products(
     age_range: str = "",
     gender: str = "",
     size: str = "",
+    tag: str = "",
     min_price: float | None = None,
     max_price: float | None = None,
     shop_id: str = "",
     in_stock: bool = False,
     sort: str = "recommended",
 ):
-    conditions = _base_conditions()
+    conditions = _base_conditions(db)
     if q:
         pattern = f"%{q}%"
         conditions.append(
@@ -173,6 +196,8 @@ def _query_products(
         conditions.append(Product.shop_id == shop_id)
     if size:
         conditions.append(Product.variants.any(ProductVariant.size == size))
+    if tag:
+        conditions.append(Product.tags.any(func.lower(Tag.name) == tag.lower()))
     if in_stock:
         conditions.append(Product.variants.any(ProductVariant.stock > 0))
     if min_price is not None:
@@ -200,6 +225,7 @@ def list_products(
     age_range: str = Query("", max_length=32),
     gender: str = Query("", max_length=16),
     size: str = Query("", max_length=60),
+    tag: str = Query("", max_length=60),
     min_price: float | None = Query(None, ge=0),
     max_price: float | None = Query(None, ge=0),
     shop_id: str = Query("", max_length=20),
@@ -219,6 +245,7 @@ def list_products(
         age_range=age_range,
         gender=gender,
         size=size,
+        tag=tag,
         min_price=min_price,
         max_price=max_price,
         shop_id=shop_id,
@@ -252,7 +279,7 @@ def list_products(
 def get_product(product_id: int, db: Session = Depends(get_db)):
     product = db.scalar(
         select(Product)
-        .where(Product.id == product_id, *_base_conditions())
+        .where(Product.id == product_id, *_base_conditions(db))
         .options(
             selectinload(Product.variants),
             selectinload(Product.images),
@@ -267,7 +294,7 @@ def get_product(product_id: int, db: Session = Depends(get_db)):
             .where(
                 Product.id != product.id,
                 Product.category == product.category,
-                *_base_conditions(),
+                *_base_conditions(db),
             )
             .options(
                 selectinload(Product.variants),
@@ -283,7 +310,7 @@ def get_product(product_id: int, db: Session = Depends(get_db)):
 
 @router.get("/facets", response_model=StoreFacets)
 def facets(db: Session = Depends(get_db)):
-    conditions = _base_conditions()
+    conditions = _base_conditions(db)
 
     def _distinct(column) -> list[str]:
         values = db.scalars(
@@ -361,7 +388,7 @@ def get_shop(shop_id: str, db: Session = Depends(get_db)):
 
 @router.get("/home", response_model=StoreHomeOut)
 def home(db: Session = Depends(get_db)):
-    conditions = _base_conditions()
+    conditions = _base_conditions(db)
     options = (
         selectinload(Product.variants),
         selectinload(Product.images),
@@ -416,7 +443,7 @@ def search_suggest(q: str = Query("", max_length=120), db: Session = Depends(get
     rows = db.scalars(
         select(Product.name)
         .where(
-            *_base_conditions(),
+            *_base_conditions(db),
             or_(Product.name.ilike(pattern), Product.brand.ilike(pattern)),
         )
         .distinct()
@@ -621,10 +648,14 @@ def _quote_out(
 
 
 def _order_query():
-    return select(StoreOrder).options(
-        selectinload(StoreOrder.seller_orders).selectinload(StoreSellerOrder.lines),
-        selectinload(StoreOrder.seller_orders).joinedload(StoreSellerOrder.shop),
-        selectinload(StoreOrder.events),
+    return (
+        select(StoreOrder)
+        .options(
+            selectinload(StoreOrder.seller_orders).selectinload(StoreSellerOrder.lines),
+            selectinload(StoreOrder.seller_orders).joinedload(StoreSellerOrder.shop),
+            selectinload(StoreOrder.events),
+        )
+        .execution_options(populate_existing=True)
     )
 
 
@@ -823,6 +854,89 @@ def place_order(
     if promo is not None:
         promo.used_count = (promo.used_count or 0) + 1
 
+    db.commit()
+    saved = db.scalar(_order_query().where(StoreOrder.id == order.id))
+    return _order_out(saved)
+
+
+ORDER_TRANSITIONS: dict[str, set[str]] = {
+    "created": {"paid", "cancelled"},
+    "paid": {"reserved", "cancelled"},
+    "reserved": {"picked", "cancelled"},
+    "picked": {"shipped"},
+    "shipped": {"delivered"},
+    "delivered": {"returned"},
+    "returned": {"refunded"},
+}
+
+
+@router.post("/orders/{reference}/transition", response_model=StoreOrderOut)
+def transition_order(
+    reference: str,
+    payload: StoreOrderTransitionIn,
+    db: Session = Depends(get_db),
+    employee: Employee = Depends(get_current_employee),
+):
+    """Seller/admin order state transition (E4). Invalid moves are rejected."""
+    order = db.scalar(_order_query().where(StoreOrder.reference == reference))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if not any(
+        seller_order.shop_id == employee.shop_id for seller_order in order.seller_orders
+    ):
+        raise HTTPException(status_code=403, detail="Cross-shop access denied")
+    if not {"orders.manage", "reports.view"}.intersection(employee.permissions or []):
+        raise HTTPException(
+            status_code=403, detail="Missing permission to manage orders"
+        )
+
+    if payload.status not in ORDER_TRANSITIONS.get(order.status, set()):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot move order from {order.status} to {payload.status}",
+        )
+
+    if payload.status == "cancelled":
+        try:
+            for seller_order in order.seller_orders:
+                location_id = default_location_id(db, seller_order.shop_id)
+                for line in seller_order.lines:
+                    if line.variant_id is None:
+                        continue
+                    if location_id is not None:
+                        inv.receive(
+                            db,
+                            line.variant_id,
+                            location_id,
+                            line.qty,
+                            reason=f"cancel {order.reference}",
+                        )
+                    else:
+                        db.execute(
+                            update(ProductVariant)
+                            .where(ProductVariant.id == line.variant_id)
+                            .values(stock=ProductVariant.stock + line.qty)
+                        )
+        except inv.StockError as exc:
+            db.rollback()
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    order.status = payload.status
+    if payload.status == "paid":
+        order.payment_status = "paid"
+    elif payload.status == "refunded":
+        order.payment_status = "refunded"
+    elif payload.status == "cancelled":
+        order.payment_status = "cancelled"
+    for seller_order in order.seller_orders:
+        seller_order.status = payload.status
+    db.add(
+        StoreOrderEvent(
+            order_id=order.id,
+            event=f"order.{payload.status}",
+            message=f"Order moved to {payload.status}.",
+        )
+    )
     db.commit()
     saved = db.scalar(_order_query().where(StoreOrder.id == order.id))
     return _order_out(saved)
