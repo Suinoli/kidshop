@@ -99,9 +99,13 @@ class CustomerOut(BaseModel):
     phone: str | None = None
     email: str | None = None
     company: str | None = None
+    address_line1: str | None = None
+    address_line2: str | None = None
     city: str | None = None
     state: str | None = None
-    tags: str | None = None
+    pincode: str | None = None
+    country: str | None = None
+    tags: list[str] = []
     notes: str | None = None
     opening_balance: float
     net_balance: float
@@ -111,6 +115,11 @@ class CustomerOut(BaseModel):
     orders: int
     total_spend: float
     last_visit: datetime | None = None
+
+
+class CustomerTagOut(BaseModel):
+    tag: str
+    count: int
 
 
 class CustomerSummaryOut(BaseModel):
@@ -144,13 +153,263 @@ class CustomerCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     phone: str | None = None
     email: EmailStr | None = None
+    company: str | None = None
+    address_line1: str | None = None
+    address_line2: str | None = None
+    city: str | None = None
+    state: str | None = None
+    pincode: str | None = None
+    country: str | None = None
     notes: str | None = None
-    tags: str | None = None
+    # Accepts a list of tags or a legacy comma-separated string.
+    tags: list[str] | str | None = None
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _blank_email(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 class CustomerUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     phone: str | None = None
+    email: str | None = None
+    company: str | None = None
+    address_line1: str | None = None
+    address_line2: str | None = None
+    city: str | None = None
+    state: str | None = None
+    pincode: str | None = None
+    country: str | None = None
+    notes: str | None = None
+    tags: list[str] | str | None = None
+
+
+LeadStage = Literal["new", "contacted", "qualified", "converted", "lost"]
+
+
+class LeadOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    name: str
+    phone: str | None = None
+    email: str | None = None
+    company: str | None = None
+    city: str | None = None
+    source: str = "manual"
+    stage: str = "new"
+    notes: str | None = None
+    tags: list[str] = []
+    assigned_employee_id: int | None = None
+    customer_id: int | None = None
+    converted_at: datetime | None = None
+    last_contacted_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class LeadCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    phone: str | None = None
+    email: EmailStr | None = None
+    company: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=120)
+    source: str = Field(default="manual", max_length=64)
+    stage: LeadStage = "new"
+    notes: str | None = None
+    tags: list[str] | str | None = None
+    assigned_employee_id: int | None = None
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _blank_email(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+
+class LeadUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    phone: str | None = None
+    email: str | None = None
+    company: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=120)
+    source: str | None = Field(default=None, max_length=64)
+    stage: LeadStage | None = None
+    notes: str | None = None
+    tags: list[str] | str | None = None
+    assigned_employee_id: int | None = None
+
+
+class LeadPage(BaseModel):
+    items: list[LeadOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class LeadSummaryOut(BaseModel):
+    total: int
+    new: int
+    contacted: int
+    qualified: int
+    converted: int
+    lost: int
+
+
+class LeadSourceOut(BaseModel):
+    source: str
+    count: int
+
+
+class LeadConvertOut(BaseModel):
+    lead: LeadOut
+    customer: CustomerOut
+
+
+# --- Segments ---------------------------------------------------------------
+
+AudienceType = Literal["customers", "leads"]
+
+
+class SegmentFilters(BaseModel):
+    tags: list[str] = []
+    tag_match: Literal["any", "all"] = "any"
+    city: str | None = Field(default=None, max_length=120)
+    created_within_days: int | None = Field(default=None, ge=1)
+    # Customer-specific
+    min_total_spend: float | None = Field(default=None, ge=0)
+    max_total_spend: float | None = Field(default=None, ge=0)
+    min_orders: int | None = Field(default=None, ge=0)
+    max_orders: int | None = Field(default=None, ge=0)
+    min_visits: int | None = Field(default=None, ge=0)
+    dormant_days: int | None = Field(default=None, ge=1)
+    # Lead-specific
+    stages: list[str] = []
+    sources: list[str] = []
+
+
+class SegmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    name: str
+    description: str = ""
+    audience: str = "customers"
+    filters: dict = {}
+    member_count: int = 0
+    created_at: datetime | None = None
+
+
+class SegmentCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=255)
+    audience: AudienceType = "customers"
+    filters: SegmentFilters = SegmentFilters()
+
+
+class SegmentUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=255)
+    audience: AudienceType | None = None
+    filters: SegmentFilters | None = None
+
+
+class SegmentPreviewIn(BaseModel):
+    audience: AudienceType = "customers"
+    filters: SegmentFilters = SegmentFilters()
+    limit: int = Field(default=10, ge=1, le=100)
+
+
+class SegmentMemberOut(BaseModel):
+    id: int
+    name: str
+    phone: str | None = None
+    email: str | None = None
+    city: str | None = None
+    tags: list[str] = []
+    detail: str = ""
+    customer_id: int | None = None
+
+
+class SegmentPreviewOut(BaseModel):
+    total: int
+    items: list[SegmentMemberOut] = []
+
+
+# --- Campaigns --------------------------------------------------------------
+
+CampaignChannel = Literal["whatsapp", "sms", "email", "in-store"]
+CampaignStatus = Literal["draft", "scheduled", "running", "completed", "cancelled"]
+
+
+class CampaignOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    name: str
+    channel: str = "whatsapp"
+    segment_id: int | None = None
+    segment_name: str | None = None
+    audience: str = "customers"
+    filters: dict = {}
+    message: str = ""
+    offer_code: str = ""
+    status: str = "draft"
+    scheduled_at: datetime | None = None
+    notes: str = ""
+    audience_count: int = 0
+    sent_count: int = 0
+    pending_count: int = 0
+    created_at: datetime | None = None
+
+
+class CampaignCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    channel: CampaignChannel = "whatsapp"
+    segment_id: int | None = None
+    audience: AudienceType = "customers"
+    filters: SegmentFilters | None = None
+    message: str = Field(default="", max_length=2000)
+    offer_code: str = Field(default="", max_length=40)
+    scheduled_at: datetime | None = None
+    notes: str = Field(default="", max_length=1000)
+
+
+class CampaignUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    channel: CampaignChannel | None = None
+    segment_id: int | None = None
+    audience: AudienceType | None = None
+    filters: SegmentFilters | None = None
+    message: str | None = Field(default=None, max_length=2000)
+    offer_code: str | None = Field(default=None, max_length=40)
+    scheduled_at: datetime | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+    status: CampaignStatus | None = None
+
+
+class CampaignRecipientOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    campaign_id: int
+    customer_id: int | None = None
+    lead_id: int | None = None
+    name: str = ""
+    phone: str = ""
+    email: str = ""
+    status: str = "pending"
+    sent_at: datetime | None = None
+    error: str | None = None
+
+
+class CampaignDispatchOut(BaseModel):
+    campaign: CampaignOut
+    recipients_total: int
+    sent: int
+    failed: int
 
 
 class EmployeeOut(BaseModel):

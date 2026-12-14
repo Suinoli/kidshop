@@ -8,18 +8,21 @@ from app.db import SessionLocal, engine
 from app.routers import (
     assisted_orders,
     auth,
+    campaigns,
     catalog,
     catalog_meta,
     channels,
     customers,
     imports,
     inventory,
+    leads,
     ops,
     pos_returns,
     pos_sales,
     pos_settings,
     products,
     promotions,
+    segments,
     sellers,
     shops,
     staff,
@@ -60,6 +63,9 @@ api_prefix = "/api/v1"
 app.include_router(shops.router, prefix=api_prefix)
 app.include_router(products.router, prefix=api_prefix)
 app.include_router(customers.router, prefix=api_prefix)
+app.include_router(leads.router, prefix=api_prefix)
+app.include_router(segments.router, prefix=api_prefix)
+app.include_router(campaigns.router, prefix=api_prefix)
 app.include_router(auth.router, prefix=api_prefix)
 app.include_router(staff.router, prefix=api_prefix)
 app.include_router(imports.router, prefix=api_prefix)

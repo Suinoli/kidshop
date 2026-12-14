@@ -12,6 +12,7 @@ export default defineConfig({
       "@shopkid/schemas": resolve(__dirname, "../../libs/shared/schemas/src/index.ts"),
       "@shopkid/api": resolve(__dirname, "../../libs/shared/api/src/index.ts"),
       "@shopkid/state": resolve(__dirname, "../../libs/shared/state/src/index.ts"),
+      "@shopkid/ui": resolve(__dirname, "../../libs/shared/ui/src/index.ts"),
     },
   },
   server: {

@@ -565,6 +565,29 @@ input {
 }
 
 /* CRM */
+.leads-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.leads-view .stat-row {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.marketing-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.modal-grid .full {
+  grid-column: 1 / -1;
+}
+
+.modal-grid select[multiple] {
+  min-height: 76px;
+}
+
 .crm-grid {
   display: grid;
   grid-template-columns: 1.5fr 360px;
@@ -656,6 +679,101 @@ input {
 
 .crm-detail {
   padding-bottom: 14px;
+}
+
+/* Reusable headless DataTable */
+.data-table-root {
+  display: flex;
+  flex-direction: column;
+}
+
+.data-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.data-table-toolbar-left,
+.data-table-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dt-sort {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.dt-sort-ind {
+  font-size: 9px;
+}
+
+.dt-serial {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.dt-view-options {
+  position: relative;
+}
+
+.dt-view-options summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.dt-view-options summary::-webkit-details-marker {
+  display: none;
+}
+
+.dt-view-options-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 160px;
+}
+
+.dt-view-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.crm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.crm-tags .tag-chip {
+  cursor: default;
+}
+
+.detail-tags {
+  padding: 8px 16px 0;
 }
 
 .detail-stats {

@@ -32,14 +32,16 @@ def test_customers_import_dedupes_and_skips_default(db):
 
     assert report.rows_read == 7
     assert report.created == 3  # Devendra, Surya, No Phone Person
-    assert report.skipped == 4  # default + duplicate phone + duplicate blank-phone name + blank row
+    assert (
+        report.skipped == 4
+    )  # default + duplicate phone + duplicate blank-phone name + blank row
     assert db.scalar(select(func.count()).select_from(Customer)) == 3
 
     dev = db.scalar(select(Customer).where(Customer.phone == "9711452879"))
     assert dev.name == "Devendra Negi"
     assert dev.company == "Walmart Labs"
     assert dev.net_balance == Decimal("270.00")
-    assert dev.tags == "VIP"
+    assert dev.tags == ["VIP"]
     assert dev.email == "dev@example.com"
 
 
