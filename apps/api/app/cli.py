@@ -5,7 +5,7 @@ from pathlib import Path
 from app.db import SessionLocal, engine
 from app.models import Base
 from app.seed import seed_database
-from app.services import import_customers, import_products
+from app.services import import_customers, import_leads, import_products
 from app.services.import_platform_leads import import_platform_leads
 
 
@@ -30,6 +30,8 @@ def run_import(
             report = import_products(
                 db, content, shop_id, Path(path).name, dry_run, batch_size=batch_size
             )
+        elif kind == "leads":
+            report = import_leads(db, content, shop_id, Path(path).name, dry_run)
         else:
             report = import_customers(
                 db, content, shop_id, Path(path).name, dry_run, batch_size=batch_size
@@ -51,7 +53,7 @@ def main() -> None:
     sub.add_parser("create-tables", help="Create database tables")
     sub.add_parser("seed", help="Create tables and seed demo shops/employees")
 
-    for kind in ("import-products", "import-customers"):
+    for kind in ("import-products", "import-customers", "import-leads"):
         p = sub.add_parser(kind)
         p.add_argument("path")
         p.add_argument("--shop", default="s1")
@@ -80,6 +82,8 @@ def main() -> None:
         run_import("products", args.path, args.shop, args.dry_run, args.batch_size)
     elif args.command == "import-customers":
         run_import("customers", args.path, args.shop, args.dry_run, args.batch_size)
+    elif args.command == "import-leads":
+        run_import("leads", args.path, args.shop, args.dry_run, args.batch_size)
     elif args.command == "import-platform-leads":
         import_platform(args.path, args.dry_run)
 

@@ -60,6 +60,7 @@ import {
   purchasePlatformLeads,
   fetchPurchasedLeads,
   importPlatformLeadsFile,
+  importLeadsFile,
   fetchLeadWallet,
   fetchLeadWalletLedger,
   topupLeadWallet,
@@ -1041,6 +1042,19 @@ export function useTopupLeadWallet(): UseMutationResult<
       queryClient.invalidateQueries({ queryKey: ["lead-wallet-ledger", wallet.shopId] });
       queryClient.invalidateQueries({ queryKey: ["lead-wallet"] });
     },
+  });
+}
+
+export function useImportLeads(): UseMutationResult<
+  ImportReport,
+  Error,
+  { shopId: string; file: File; dryRun?: boolean }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, file, dryRun }) => importLeadsFile(shopId, file, dryRun),
+    onSuccess: (_report, variables) =>
+      invalidateLeadQueries(queryClient, variables.shopId),
   });
 }
 
