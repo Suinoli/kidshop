@@ -1,8 +1,9 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   useConvertLead,
   useCreateLead,
   useCustomerTags,
+  useImportLeads,
   useLeadSources,
   useLeadSummary,
   useLeads,
@@ -96,6 +97,13 @@ export function MyLeadsTab({ shopId }: { shopId: string }) {
   const createLead = useCreateLead();
   const updateLead = useUpdateLead();
   const convertLead = useConvertLead();
+  const importLeads = useImportLeads();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importDryRun, setImportDryRun] = useState(false);
+  const [importMessage, setImportMessage] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
 
   const [editing, setEditing] = useState<Lead | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -203,6 +211,24 @@ export function MyLeadsTab({ shopId }: { shopId: string }) {
           }),
         onError: (error) =>
           setMessage({ kind: "error", text: error.message }),
+      },
+    );
+  };
+
+  const onImportFile = (file: File | undefined) => {
+    if (!file) return;
+    setImportMessage(null);
+    importLeads.mutate(
+      { shopId, file, dryRun: importDryRun },
+      {
+        onSuccess: (report) => {
+          setImportMessage({
+            kind: "success",
+            text: `${report.dry_run ? "Dry run: " : ""}${report.created} created · ${report.updated} updated · ${report.skipped} skipped (${report.rows_read} rows)${report.errors.length ? ` · ${report.errors.length} row error(s)` : ""}`,
+          });
+        },
+        onError: (error) =>
+          setImportMessage({ kind: "error", text: error.message }),
       },
     );
   };
@@ -348,12 +374,49 @@ export function MyLeadsTab({ shopId }: { shopId: string }) {
 
       <div className="panel">
         <div className="panel-head">
-          <h2>Leads · potential customers</h2>
-          <button className="btn tiny primary" type="button" onClick={openCreate}>
-            + Add lead
-          </button>
+          <div>
+            <h2>Leads · potential customers</h2>
+            <p className="muted tiny">
+              CSV upload columns: Name, Phone, Email, Company, City, Source,
+              Stage, Tags, Gender, Notes
+            </p>
+          </div>
+          <div className="row-actions compact">
+            <label className="checkbox-inline">
+              <input
+                type="checkbox"
+                checked={importDryRun}
+                onChange={(e) => setImportDryRun(e.target.checked)}
+              />
+              <span>Dry run</span>
+            </label>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              hidden
+              onChange={(e) => {
+                onImportFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            <button
+              className="btn tiny"
+              type="button"
+              disabled={importLeads.isPending}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {importLeads.isPending ? "Uploading…" : "Upload CSV"}
+            </button>
+            <button className="btn tiny primary" type="button" onClick={openCreate}>
+              + Add lead
+            </button>
+          </div>
         </div>
         {message && <p className={`notice ${message.kind}`}>{message.text}</p>}
+        {importMessage && (
+          <p className={`notice ${importMessage.kind}`}>{importMessage.text}</p>
+        )}
         <DataTable
           columns={columns}
           data={rows}

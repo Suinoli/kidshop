@@ -319,6 +319,54 @@ def test_quote_purchase_wallet_and_shop_lead_copy(db):
     assert db.query(LeadPurchase).count() == 2
 
 
+def test_purchase_merges_into_existing_shop_lead_instead_of_duplicating(db):
+    _seed(db)
+    employee = _employee(db)
+    existing = Lead(
+        shop_id="s1",
+        name="Ananya S",
+        phone="9876500001",
+        city="",
+        email="",
+        source="whatsapp-export",
+        stage="qualified",
+        tags_text="SDA, women",
+        notes="[whatsapp-export] From group export",
+        lead_type="shop",
+    )
+    db.add(existing)
+    db.commit()
+    db.refresh(existing)
+
+    topup_wallet(
+        LeadWalletTopupIn(credits=20),
+        shop_id="s1",
+        db=db,
+        employee=employee,
+    )
+    platform_lead = db.query(PlatformLead).filter_by(external_ref="PL-001").one()
+    result = purchase_leads(db, "s1", employee.id, {}, [platform_lead.id], None)
+    assert result["purchased"] == 1
+
+    # No duplicate lead: the existing lead was enriched in place.
+    assert db.query(Lead).filter_by(shop_id="s1").count() == 1
+    merged = db.get(Lead, existing.id)
+    assert result["shop_lead_ids"] == [existing.id]
+    assert merged.name == "Ananya S"  # canonical name kept
+    assert merged.source == "whatsapp-export"  # original source kept
+    assert merged.stage == "qualified"  # platform 'new' never downgrades
+    assert merged.platform_lead_id == platform_lead.id
+    assert set(merged.tags) == {"SDA", "women", "premium", "parent"}
+    assert merged.city == "Bengaluru"  # blank fields filled
+    assert merged.email == "ananya@example.com"
+    notes = merged.notes or ""
+    assert '[platform] Alias: "Ananya Sharma"' in notes
+    assert "Also seen from: platform" in notes
+    assert "Purchased from Lead Marketplace" in notes
+    purchase = db.query(LeadPurchase).filter_by(shop_id="s1").one()
+    assert purchase.shop_lead_id == existing.id
+
+
 def test_purchase_by_lead_ids_and_eligibility_rules(db):
     rows = [
         # Opted out -> ineligible.
