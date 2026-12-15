@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { Employee, Permission, Product } from "@shopkid/schemas";
+import type { Employee, Permission, Product, TagDiscount } from "@shopkid/schemas";
 
 export interface AuthSession {
   token: string;
@@ -36,6 +36,8 @@ export interface CartLine {
   qty: number;
   stock: number;
   shopId: string;
+  /** Product tag names (drive auto-applied tag offer discounts). */
+  tags: string[];
   /** Free-text item typed at the counter (no catalogue product). */
   custom?: boolean;
   discountType: DiscountType;
@@ -122,6 +124,7 @@ export const useCartStore = create<CartState>((set) => ({
             taxPercent: product.taxPercent ?? 0,
             size: chosenSize,
             qty: 1,
+            tags: product.tags ?? [],
             stock: variantStock,
             shopId: product.shopId,
             discountType: "fixed" as DiscountType,
@@ -145,6 +148,7 @@ export const useCartStore = create<CartState>((set) => ({
             price,
             taxPercent: 0,
             size: "Custom",
+            tags: [],
             qty: Math.max(1, qty),
             stock: Math.max(1, qty),
             shopId: state.shopId ?? "",
@@ -208,25 +212,108 @@ export function lineNetTotal(line: CartLine) {
   return Math.round((line.price * line.qty - lineDiscountAmount(line)) * 100) / 100;
 }
 
+export interface AppliedTagOffer {
+  tagName: string;
+  ruleType: "bogo" | "tiered";
+  qty: number;
+  percent?: number;
+  minQty?: number;
+  freeQty?: number;
+  discount: number;
+}
+
+function round2(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Compute auto-applied tag discounts for a set of cart lines.
+ * Mirrors the backend `compute_tag_discounts` implementation.
+ */
+export function computeTagDiscounts(
+  lines: CartLine[],
+  rules: TagDiscount[],
+): { total: number; offers: AppliedTagOffer[] } {
+  let total = 0;
+  const offers: AppliedTagOffer[] = [];
+  for (const rule of rules) {
+    if ((rule.status ?? "active") !== "active") continue;
+    const needle = (rule.tagName ?? "").trim().toLowerCase();
+    if (!needle) continue;
+    const eligible = lines.filter(
+      (line) =>
+        !line.custom &&
+        (line.tags ?? []).some((tag) => tag.trim().toLowerCase() === needle),
+    );
+    if (!eligible.length) continue;
+    const qty = eligible.reduce((n, line) => n + Math.max(line.qty, 0), 0);
+    if (qty <= 0) continue;
+
+    let discount = 0;
+    const offer: AppliedTagOffer = {
+      tagName: rule.tagName,
+      ruleType: rule.ruleType,
+      qty,
+      discount: 0,
+    };
+
+    if (rule.ruleType === "bogo") {
+      const freeQty = Math.floor(qty / 2);
+      if (freeQty <= 0) continue;
+      const prices: number[] = [];
+      for (const line of eligible) {
+        for (let i = 0; i < line.qty; i += 1) prices.push(line.price);
+      }
+      prices.sort((a, b) => a - b);
+      discount = round2(prices.slice(0, freeQty).reduce((n, p) => n + p, 0));
+      offer.freeQty = freeQty;
+    } else {
+      const tiers = (rule.tiers ?? []).filter(
+        (tier) => tier.minQty >= 1 && tier.percent > 0,
+      );
+      const applicable = tiers.filter((tier) => tier.minQty <= qty);
+      if (!applicable.length) continue;
+      const best = applicable.reduce((a, b) =>
+        b.minQty > a.minQty || (b.minQty === a.minQty && b.percent > a.percent)
+          ? b
+          : a,
+      );
+      const gross = eligible.reduce((n, line) => n + line.price * line.qty, 0);
+      discount = round2((gross * Math.min(best.percent, 100)) / 100);
+      offer.percent = best.percent;
+      offer.minQty = best.minQty;
+    }
+
+    if (discount <= 0) continue;
+    offer.discount = discount;
+    offers.push(offer);
+    total += discount;
+  }
+  return { total: round2(total), offers };
+}
+
 export function cartTotals(
   lines: CartLine[],
   discountValue: number,
   discountType: DiscountType = "fixed",
   taxInclusive = true,
+  tagDiscount = 0,
 ) {
-  // Per-line discounts first, then the order-level discount on the net total.
+  // Per-line discounts, then auto tag offers, then the order-level discount.
   const gross = lines.reduce((n, l) => n + l.price * l.qty, 0);
   const lineDiscount = lines.reduce((n, l) => n + lineDiscountAmount(l), 0);
   const subtotal = Math.max(0, gross - lineDiscount);
+  const appliedTag = round2(Math.min(Math.max(0, tagDiscount), subtotal));
+  const afterTag = Math.max(0, subtotal - appliedTag);
   const raw = Math.max(0, discountValue);
   const requested =
-    discountType === "percentage" ? (subtotal * Math.min(raw, 100)) / 100 : raw;
-  const cappedDiscount = Math.round(Math.min(requested, subtotal) * 100) / 100;
-  const discountedSubtotal = Math.max(0, subtotal - cappedDiscount);
+    discountType === "percentage" ? (afterTag * Math.min(raw, 100)) / 100 : raw;
+  const cappedDiscount = round2(Math.min(requested, afterTag));
+  const discountedSubtotal = Math.max(0, afterTag - cappedDiscount);
 
-  // Allocate the order-level discount proportionally across lines and tax each
-  // line at its own product rate. Inclusive pricing embeds tax inside the MRP,
-  // so the total is the discounted subtotal (tax is extracted, not added).
+  // Allocate the discounts proportionally across lines and tax each line at
+  // its own product rate. Inclusive pricing embeds tax inside the MRP, so the
+  // total is the discounted subtotal (tax is extracted, not added).
   let tax = 0;
   if (subtotal > 0 && discountedSubtotal > 0) {
     const ratio = discountedSubtotal / subtotal;
@@ -237,14 +324,15 @@ export function cartTotals(
       tax += taxInclusive ? (base * rate) / (100 + rate) : (base * rate) / 100;
     }
   }
-  tax = Math.round(tax * 100) / 100;
+  tax = round2(tax);
   const total = taxInclusive
-    ? Math.round(discountedSubtotal * 100) / 100
-    : Math.round((discountedSubtotal + tax) * 100) / 100;
+    ? round2(discountedSubtotal)
+    : round2(discountedSubtotal + tax);
   return {
-    gross: Math.round(gross * 100) / 100,
-    lineDiscount: Math.round(lineDiscount * 100) / 100,
-    subtotal: Math.round(subtotal * 100) / 100,
+    gross: round2(gross),
+    lineDiscount: round2(lineDiscount),
+    subtotal: round2(subtotal),
+    tagDiscount: appliedTag,
     discount: cappedDiscount,
     tax,
     total,

@@ -18,6 +18,7 @@ import type {
   ManagedProduct,
   PayoutInfo,
   PosSale,
+  TagDiscount,
   SellerLocation,
   SellerMe,
   SellerProfile,
@@ -65,6 +66,14 @@ import {
   fetchInventoryLedger,
   importProductsFile,
   updateManagedProduct,
+  patchManagedProduct,
+  bulkTagProducts,
+  fetchTagDiscounts,
+  saveTagDiscount,
+  deleteTagDiscount,
+  type PatchManagedProductInput,
+  type BulkTagInput,
+  type SaveTagDiscountInput,
   fetchInventoryStock,
   fetchLowStock,
   fetchProductSummary,
@@ -164,6 +173,7 @@ export const queryKeys = {
   posReturns: (shopId: string) => ["pos-returns", shopId] as const,
   categories: (shopId: string) => ["categories", shopId] as const,
   tags: (shopId: string) => ["tags", shopId] as const,
+  tagDiscounts: (shopId: string) => ["tag-discounts", shopId] as const,
   channels: ["channels"] as const,
   channelListings: (channel = "", status = "") =>
     ["channel-listings", channel, status] as const,
@@ -229,6 +239,76 @@ export function useImportProducts(): UseMutationResult<
       queryClient.invalidateQueries({ queryKey: ["managed-products", report.shop_id] });
       queryClient.invalidateQueries({ queryKey: ["products", report.shop_id] });
       queryClient.invalidateQueries({ queryKey: ["products-summary", report.shop_id] });
+    },
+  });
+}
+
+export function usePatchManagedProduct(): UseMutationResult<
+  ManagedProduct,
+  Error,
+  { productId: number; shopId: string; patch: PatchManagedProductInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId, patch }) => patchManagedProduct(productId, patch),
+    onSuccess: (_product, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["managed-products", variables.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["products", variables.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["products-summary", variables.shopId] });
+    },
+  });
+}
+
+export function useBulkTagProducts(): UseMutationResult<
+  { tag: string; updated: number; total: number },
+  Error,
+  { shopId: string } & BulkTagInput
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, ...input }) => bulkTagProducts(shopId, input),
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["managed-products", variables.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["products", variables.shopId] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tags(variables.shopId) });
+    },
+  });
+}
+
+export function useTagDiscounts(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.tagDiscounts(shopId),
+    queryFn: () => fetchTagDiscounts(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useSaveTagDiscount(): UseMutationResult<
+  TagDiscount,
+  Error,
+  { shopId: string; input: SaveTagDiscountInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, input }) => saveTagDiscount(shopId, input),
+    onSuccess: (rule) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.tagDiscounts(rule.shopId) });
+    },
+  });
+}
+
+export function useDeleteTagDiscount(): UseMutationResult<
+  void,
+  Error,
+  { ruleId: number; shopId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ruleId }) => deleteTagDiscount(ruleId),
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.tagDiscounts(variables.shopId),
+      });
     },
   });
 }

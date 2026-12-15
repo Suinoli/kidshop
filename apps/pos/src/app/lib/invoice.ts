@@ -28,6 +28,9 @@ export function buildInvoiceText(sale: PosSale, shopName = "ShopKid"): string {
     sale.discountType === "percentage"
       ? `Discount (${sale.discountValue}%)`
       : "Discount";
+  const tagLabel = sale.tagDiscounts.length
+    ? `Tag offers (${sale.tagDiscounts.map((offer) => offer.tagName).join(", ")})`
+    : "Tag offers";
 
   return [
     shopName,
@@ -38,6 +41,9 @@ export function buildInvoiceText(sale: PosSale, shopName = "ShopKid"): string {
     lines,
     "",
     `Subtotal: ${formatINRExact(sale.subtotal)}`,
+    ...(sale.tagDiscount > 0
+      ? [`${tagLabel}: -${formatINRExact(sale.tagDiscount)}`]
+      : []),
     `${discountLabel}: -${formatINRExact(sale.discount)}`,
     `Tax: ${formatINRExact(sale.tax)}`,
     `Total: ${formatINRExact(sale.total)}`,

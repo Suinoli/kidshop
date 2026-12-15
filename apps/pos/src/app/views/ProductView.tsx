@@ -1,14 +1,19 @@
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import {
+  useBulkTagProducts,
   useCategories,
   useCreateCategory,
+  useDeleteTagDiscount,
   useImportProducts,
   useManagedProducts,
+  usePatchManagedProduct,
+  useSaveTagDiscount,
+  useTagDiscounts,
   useTags,
   useUpdateManagedProduct,
 } from "@shopkid/api";
 import type { UpdateManagedProductInput } from "@shopkid/api";
-import type { ManagedProduct } from "@shopkid/schemas";
+import type { ManagedProduct, TagDiscount } from "@shopkid/schemas";
 import { formatINR } from "@shopkid/state";
 
 type DraftVariant = {
@@ -98,6 +103,89 @@ function downloadSample() {
   URL.revokeObjectURL(url);
 }
 
+function InlineTaxCell({
+  product,
+  shopId,
+  onError,
+}: {
+  product: ManagedProduct;
+  shopId: string;
+  onError: (message: string) => void;
+}) {
+  const [value, setValue] = useState(String(product.taxPercent ?? 0));
+  const patchProduct = usePatchManagedProduct();
+
+  useEffect(() => {
+    setValue(String(product.taxPercent ?? 0));
+  }, [product.taxPercent]);
+
+  const commit = () => {
+    const parsed = Number(value);
+    if (Number.isNaN(parsed) || parsed < 0 || parsed > 100) {
+      onError("Tax % must be between 0 and 100");
+      setValue(String(product.taxPercent ?? 0));
+      return;
+    }
+    if (parsed === Number(product.taxPercent ?? 0)) return;
+    patchProduct.mutate(
+      { productId: product.id, shopId, patch: { taxPercent: parsed } },
+      { onError: (error) => onError(error.message) },
+    );
+  };
+
+  return (
+    <span className="inline-tax">
+      <input
+        type="number"
+        min={0}
+        max={100}
+        step="0.1"
+        value={value}
+        disabled={patchProduct.isPending}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          if (e.key === "Escape") setValue(String(product.taxPercent ?? 0));
+        }}
+        title="Edit tax % inline"
+      />
+      <span>%</span>
+      {patchProduct.isPending && <span className="muted tiny">…</span>}
+    </span>
+  );
+}
+
+function offerSummary(rule: TagDiscount): string {
+  if (rule.ruleType === "bogo") return "Buy 1 get 1 free";
+  const tiers = [...(rule.tiers ?? [])].sort((a, b) => a.minQty - b.minQty);
+  if (!tiers.length) return "No tiers";
+  return tiers
+    .map((tier) => `Buy ${tier.minQty} → ${tier.percent}% off`)
+    .join(" · ");
+}
+
+type OfferDraft = {
+  id?: number;
+  tagId?: number;
+  tagName: string;
+  ruleType: "bogo" | "tiered";
+  tiers: { minQty: number; percent: number }[];
+  status: "active" | "inactive";
+};
+
+function blankOffer(): OfferDraft {
+  return {
+    tagName: "",
+    ruleType: "tiered",
+    tiers: [
+      { minQty: 1, percent: 10 },
+      { minQty: 2, percent: 30 },
+    ],
+    status: "active",
+  };
+}
+
 function emptyDraft(product: ManagedProduct): ProductDraft {
   return {
     name: product.name,
@@ -160,6 +248,20 @@ export function ProductView({ shopId }: { shopId: string }) {
   const [newCategory, setNewCategory] = useState("");
   const [newTag, setNewTag] = useState("");
 
+  const bulkTag = useBulkTagProducts();
+  const { data: tagDiscounts } = useTagDiscounts(shopId);
+  const saveTagDiscount = useSaveTagDiscount();
+  const deleteTagDiscount = useDeleteTagDiscount();
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [bulkTagName, setBulkTagName] = useState("");
+  const [bulkMessage, setBulkMessage] = useState("");
+  const [offerDraft, setOfferDraft] = useState<OfferDraft | null>(null);
+  const [offerError, setOfferError] = useState("");
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [deferredSearch, page]);
+
   const [editing, setEditing] = useState<ManagedProduct | null>(null);
   const [draft, setDraft] = useState<ProductDraft | null>(null);
   const [saveError, setSaveError] = useState("");
@@ -219,6 +321,123 @@ export function ProductView({ shopId }: { shopId: string }) {
           }
         : current,
     );
+
+  const toggleSelect = (id: number) =>
+    setSelectedIds((current) =>
+      current.includes(id)
+        ? current.filter((value) => value !== id)
+        : [...current, id],
+    );
+
+  const allOnPageSelected =
+    products.length > 0 && products.every((product) => selectedIds.includes(product.id));
+
+  const togglePage = () =>
+    setSelectedIds(allOnPageSelected ? [] : products.map((product) => product.id));
+
+  const applyBulkTag = (applyToAll: boolean) => {
+    const tag = bulkTagName.trim();
+    setBulkMessage("");
+    if (!tag) {
+      setBulkMessage("Enter or pick a tag name first");
+      return;
+    }
+    if (!applyToAll && !selectedIds.length) {
+      setBulkMessage("Select at least one product first");
+      return;
+    }
+    if (
+      applyToAll &&
+      !window.confirm(`Add tag “${tag}” to all ${total} matching products?`)
+    ) {
+      return;
+    }
+    bulkTag.mutate(
+      {
+        shopId,
+        tag,
+        productIds: applyToAll ? [] : selectedIds,
+        applyToAll,
+        q: applyToAll ? deferredSearch : "",
+      },
+      {
+        onSuccess: (result) => {
+          setBulkMessage(
+            `Tag “${result.tag}” applied to ${result.updated} of ${result.total} product(s)`,
+          );
+          setSelectedIds([]);
+          setBulkTagName("");
+        },
+        onError: (error) => setBulkMessage(error.message),
+      },
+    );
+  };
+
+  const openOffer = (rule: TagDiscount) => {
+    setOfferError("");
+    setOfferDraft({
+      id: rule.id,
+      tagId: rule.tagId,
+      tagName: rule.tagName,
+      ruleType: rule.ruleType,
+      tiers: rule.tiers.length ? rule.tiers : [{ minQty: 1, percent: 10 }],
+      status: rule.status,
+    });
+  };
+
+  const patchOffer = (patch: Partial<OfferDraft>) =>
+    setOfferDraft((current) => (current ? { ...current, ...patch } : current));
+
+  const patchTier = (index: number, patch: Partial<{ minQty: number; percent: number }>) =>
+    setOfferDraft((current) =>
+      current
+        ? {
+            ...current,
+            tiers: current.tiers.map((tier, i) =>
+              i === index ? { ...tier, ...patch } : tier,
+            ),
+          }
+        : current,
+    );
+
+  const saveOffer = () => {
+    if (!offerDraft) return;
+    setOfferError("");
+    const tagName = offerDraft.tagName.trim();
+    if (!offerDraft.tagId && !tagName) {
+      setOfferError("Pick a tag or type a new tag name");
+      return;
+    }
+    const tiers = offerDraft.tiers
+      .map((tier) => ({
+        minQty: Math.max(1, Math.round(Number(tier.minQty) || 0)),
+        percent: Math.min(100, Math.max(0, Number(tier.percent) || 0)),
+      }))
+      .filter((tier) => tier.percent > 0);
+    if (offerDraft.ruleType === "tiered" && !tiers.length) {
+      setOfferError("Add at least one tier (minimum qty + percent off)");
+      return;
+    }
+    saveTagDiscount.mutate(
+      {
+        shopId,
+        input: {
+          tagId: offerDraft.tagId,
+          tagName: offerDraft.tagId ? undefined : tagName,
+          ruleType: offerDraft.ruleType,
+          tiers: offerDraft.ruleType === "bogo" ? [] : tiers,
+          status: offerDraft.status,
+        },
+      },
+      {
+        onSuccess: () => {
+          setOfferDraft(null);
+          setOfferError("");
+        },
+        onError: (error) => setOfferError(error.message),
+      },
+    );
+  };
 
   const addCategory = () => {
     const name = newCategory.trim();
@@ -323,6 +542,38 @@ export function ProductView({ shopId }: { shopId: string }) {
           </div>
         </div>
 
+        <div className="bulk-tag-bar">
+          <input
+            className="search compact"
+            list="product-tag-options"
+            placeholder="Tag name (e.g. summer-sale)…"
+            value={bulkTagName}
+            onChange={(e) => setBulkTagName(e.target.value)}
+          />
+          <datalist id="product-tag-options">
+            {(tagOptions ?? []).map((tag) => (
+              <option key={tag.id} value={tag.name} />
+            ))}
+          </datalist>
+          <button
+            className="btn tiny"
+            type="button"
+            disabled={bulkTag.isPending || !selectedIds.length || !bulkTagName.trim()}
+            onClick={() => applyBulkTag(false)}
+          >
+            Add tag to selected ({selectedIds.length})
+          </button>
+          <button
+            className="btn tiny"
+            type="button"
+            disabled={bulkTag.isPending || !total || !bulkTagName.trim()}
+            onClick={() => applyBulkTag(true)}
+          >
+            Add tag to all {total} matching
+          </button>
+          {bulkMessage && <span className="muted tiny">{bulkMessage}</span>}
+        </div>
+
         {showUpload && (
           <div className="bulk-upload">
             <div className="bulk-upload-row">
@@ -392,9 +643,18 @@ export function ProductView({ shopId }: { shopId: string }) {
             <table className="data-table">
               <thead>
                 <tr>
+                  <th className="check-col">
+                    <input
+                      type="checkbox"
+                      checked={allOnPageSelected}
+                      onChange={togglePage}
+                      aria-label="Select all products on this page"
+                    />
+                  </th>
                   <th>Product</th>
                   <th>Category</th>
                   <th className="right">Price</th>
+                  <th>Tax %</th>
                   <th>Variants</th>
                   <th className="right">Stock</th>
                   <th>Status</th>
@@ -409,14 +669,38 @@ export function ProductView({ shopId }: { shopId: string }) {
                   );
                   return (
                     <tr key={product.id}>
+                      <td className="check-col">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(product.id)}
+                          onChange={() => toggleSelect(product.id)}
+                          aria-label={`Select ${product.name}`}
+                        />
+                      </td>
                       <td>
                         <p className="strong">{product.name}</p>
                         {product.brand && (
                           <p className="muted tiny">{product.brand}</p>
                         )}
+                        {product.tags.length > 0 && (
+                          <div className="crm-tags">
+                            {product.tags.map((tag) => (
+                              <span className="tag-chip" key={tag}>
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </td>
                       <td className="muted">{product.category || "—"}</td>
                       <td className="right strong">{formatINR(product.unitPrice)}</td>
+                      <td>
+                        <InlineTaxCell
+                          product={product}
+                          shopId={shopId}
+                          onError={(message) => setBulkMessage(message)}
+                        />
+                      </td>
                       <td>
                         <span className="badge">{product.variants.length}</span>
                         <span className="muted tiny">
@@ -444,7 +728,7 @@ export function ProductView({ shopId }: { shopId: string }) {
                 })}
                 {!products.length && (
                   <tr>
-                    <td colSpan={7} className="muted center pad">
+                    <td colSpan={9} className="muted center pad">
                       No products found.
                     </td>
                   </tr>
@@ -475,6 +759,224 @@ export function ProductView({ shopId }: { shopId: string }) {
             </button>
           </div>
         </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Tag offers · auto-applied at billing</h2>
+          <div className="panel-head-actions">
+            <button
+              className="btn tiny"
+              type="button"
+              onClick={() => {
+                setOfferError("");
+                setOfferDraft(blankOffer());
+              }}
+            >
+              + New tag offer
+            </button>
+          </div>
+        </div>
+
+        {!tagDiscounts?.length && !offerDraft && (
+          <p className="muted small pad">
+            No tag offers yet. Put products on a tag, then create an offer such as
+            “Buy 1 get 1 free”, “Buy 1 → 10% off” or “Buy 2 → 30% off”. It applies
+            automatically in the POS bill and online checkout.
+          </p>
+        )}
+
+        {(tagDiscounts ?? []).length > 0 && (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Tag</th>
+                  <th>Offer</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(tagDiscounts ?? []).map((rule) => (
+                  <tr key={rule.id}>
+                    <td>
+                      <span className="tag-chip">{rule.tagName}</span>
+                    </td>
+                    <td className="strong">{offerSummary(rule)}</td>
+                    <td>
+                      {rule.status === "active" ? (
+                        <span className="badge mint">Active</span>
+                      ) : (
+                        <span className="badge">Inactive</span>
+                      )}
+                    </td>
+                    <td>
+                      <button
+                        className="btn tiny"
+                        type="button"
+                        onClick={() => openOffer(rule)}
+                      >
+                        Edit
+                      </button>{" "}
+                      <button
+                        className="link danger"
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Delete offer for “${rule.tagName}”?`)) {
+                            deleteTagDiscount.mutate({ ruleId: rule.id, shopId });
+                          }
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {offerDraft && (
+          <div className="tag-offer-editor pad">
+            <div className="product-form-grid">
+              <label>
+                <span>Tag</span>
+                <input
+                  list="offer-tag-options"
+                  value={offerDraft.tagName}
+                  disabled={Boolean(offerDraft.id)}
+                  placeholder="Pick or type a tag name"
+                  onChange={(e) =>
+                    patchOffer({ tagName: e.target.value, tagId: undefined })
+                  }
+                />
+                <datalist id="offer-tag-options">
+                  {(tagOptions ?? []).map((tag) => (
+                    <option key={tag.id} value={tag.name} />
+                  ))}
+                </datalist>
+              </label>
+              <label>
+                <span>Offer type</span>
+                <select
+                  value={offerDraft.ruleType}
+                  onChange={(e) =>
+                    patchOffer({
+                      ruleType: e.target.value === "bogo" ? "bogo" : "tiered",
+                    })
+                  }
+                >
+                  <option value="bogo">Buy 1 get 1 free</option>
+                  <option value="tiered">Quantity tiers (% off)</option>
+                </select>
+              </label>
+              <label>
+                <span>Status</span>
+                <select
+                  value={offerDraft.status}
+                  onChange={(e) =>
+                    patchOffer({
+                      status: e.target.value === "inactive" ? "inactive" : "active",
+                    })
+                  }
+                >
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </label>
+            </div>
+
+            {offerDraft.ruleType === "tiered" && (
+              <div className="tier-editor">
+                <p className="muted tiny">
+                  Example: min qty 1 → 10% off, min qty 2 → 30% off. The best tier
+                  the cart quantity qualifies for applies to all tagged units.
+                </p>
+                {offerDraft.tiers.map((tier, index) => (
+                  <div className="tier-row" key={index}>
+                    <label>
+                      <span>Buy at least</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={tier.minQty}
+                        onChange={(e) =>
+                          patchTier(index, { minQty: Number(e.target.value) || 1 })
+                        }
+                      />
+                    </label>
+                    <label>
+                      <span>Discount %</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={tier.percent}
+                        onChange={(e) =>
+                          patchTier(index, { percent: Number(e.target.value) || 0 })
+                        }
+                      />
+                    </label>
+                    <button
+                      className="link danger"
+                      type="button"
+                      onClick={() =>
+                        patchOffer({
+                          tiers: offerDraft.tiers.filter((_, i) => i !== index),
+                        })
+                      }
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+                <button
+                  className="btn tiny"
+                  type="button"
+                  onClick={() =>
+                    patchOffer({
+                      tiers: [
+                        ...offerDraft.tiers,
+                        {
+                          minQty:
+                            (offerDraft.tiers[offerDraft.tiers.length - 1]?.minQty ??
+                              0) + 1,
+                          percent: 10,
+                        },
+                      ],
+                    })
+                  }
+                >
+                  + Add tier
+                </button>
+              </div>
+            )}
+
+            {offerError && <p className="notice error">{offerError}</p>}
+            <div className="row-actions">
+              <button
+                className="btn primary"
+                type="button"
+                onClick={saveOffer}
+                disabled={saveTagDiscount.isPending}
+              >
+                {saveTagDiscount.isPending ? "Saving…" : "Save tag offer"}
+              </button>
+              <button
+                className="btn"
+                type="button"
+                onClick={() => {
+                  setOfferDraft(null);
+                  setOfferError("");
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {editing && draft && (

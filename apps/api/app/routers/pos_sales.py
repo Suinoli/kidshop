@@ -16,6 +16,7 @@ from app.models import (
     Product,
     ProductVariant,
     SalesTarget,
+    TagDiscount,
 )
 from app.schemas import (
     PosSaleCreate,
@@ -27,6 +28,7 @@ from app.schemas import (
 )
 from app.services import inventory as inv
 from app.services.inventory import default_location_id
+from app.services.tag_discounts import compute_tag_discounts
 
 router = APIRouter(prefix="/pos-sales", tags=["pos-sales"])
 
@@ -77,6 +79,8 @@ def _prepare_lines(
         # Catalogue lines carry the product's own tax rate; custom/ad-hoc lines
         # are untaxed.
         tax_percent = Decimal("0")
+        # Tag names feed the auto-applied quantity offers (BOGO / tiers).
+        tags: list[str] = []
 
         if item.product_id is None:
             name = (item.product_name or "").strip()
@@ -108,6 +112,7 @@ def _prepare_lines(
             name = product.name
             variant_id = variant.id
             tax_percent = Decimal(str(product.tax_percent or 0))
+            tags = [tag.name for tag in product.tags]
             # Price basis is the MRP: variant MRP overrides product MRP, which
             # falls back to the product unit price when neither is set.
             default_price = product.unit_price
@@ -168,6 +173,7 @@ def _prepare_lines(
                 "size": size,
                 "qty": item.qty,
                 "unit_price": unit_price,
+                "tags": tags,
                 "tax_percent": tax_percent,
                 "discount_type": item.discount_type,
                 "discount_value": _money(item.discount_value),
@@ -204,23 +210,61 @@ def _tax_for_lines(
     return tax.quantize(MONEY)
 
 
+def _tag_rules(db: Session, shop_id: str) -> list[TagDiscount]:
+    return list(
+        db.scalars(
+            select(TagDiscount)
+            .where(TagDiscount.shop_id == shop_id, TagDiscount.status == "active")
+            .options(selectinload(TagDiscount.tag))
+        )
+    )
+
+
+def _tag_discount_for(
+    db: Session, shop_id: str, prepared: list[dict]
+) -> tuple[Decimal, list[dict], Decimal]:
+    """Return (tag_discount, applied_offers, gross) for the prepared lines."""
+    lines = [
+        {
+            "qty": line["qty"],
+            "unit_price": line["unit_price"],
+            "tags": line.get("tags", []),
+        }
+        for line in prepared
+        if line.get("product_id") is not None
+    ]
+    if not lines:
+        return Decimal("0"), [], Decimal("0")
+    total, applied = compute_tag_discounts(lines, _tag_rules(db, shop_id))
+    gross = sum(
+        (_money(line["unit_price"]) * int(line["qty"]) for line in lines), Decimal("0")
+    )
+    if total > gross:
+        total = gross
+    return total, applied, gross
+
+
 def _sale_totals(
     payload: PosSaleCreate,
     prepared: list[dict],
     subtotal: Decimal,
     tax_inclusive: bool = True,
+    tag_discount: Decimal = Decimal("0"),
 ) -> tuple:
+    # Auto tag discount is applied first, then any manual order-level discount.
+    tag_discount = min(max(tag_discount, Decimal("0")), subtotal)
+    after_tag = (subtotal - tag_discount).quantize(MONEY)
     discount_value = _money(
         payload.discount_value
         if payload.discount_value is not None
         else payload.discount
     )
-    discount = _discount_for(payload.discount_type, discount_value, subtotal)
-    discounted = (subtotal - discount).quantize(MONEY)
+    discount = _discount_for(payload.discount_type, discount_value, after_tag)
+    discounted = (after_tag - discount).quantize(MONEY)
 
-    # Allocate the order-level discount proportionally across lines, then tax
-    # each line with its own product rate. When tax is inclusive the line total
-    # already contains tax, so the tax component is extracted from it.
+    # Allocate the discounts proportionally across lines, then tax each line
+    # with its own product rate. When tax is inclusive the line total already
+    # contains tax, so the tax component is extracted from it.
     tax = _tax_for_lines(prepared, subtotal, discounted, tax_inclusive)
     total = discounted if tax_inclusive else (discounted + tax).quantize(MONEY)
     return discount_value, discount, tax, total
@@ -286,8 +330,15 @@ def create_pos_sale(
             payload.items,
             apply_stock=not is_draft,
         )
+        tag_discount, tag_applied, _gross = _tag_discount_for(
+            db, employee.shop_id, prepared
+        )
         discount_value, discount, tax, total = _sale_totals(
-            payload, prepared, subtotal, _sale_tax_inclusive(db, employee.shop_id)
+            payload,
+            prepared,
+            subtotal,
+            _sale_tax_inclusive(db, employee.shop_id),
+            tag_discount,
         )
         if is_draft:
             payments, payment_method = [], payload.payment_method
@@ -326,6 +377,8 @@ def create_pos_sale(
         discount=discount,
         discount_type=payload.discount_type,
         discount_value=discount_value,
+        tag_discount=tag_discount,
+        tag_discounts=tag_applied,
         payments=payments,
         tax=tax,
         total=total,
@@ -344,7 +397,7 @@ def create_pos_sale(
         db.add(
             PosSaleLine(
                 sale_id=sale.id,
-                **{k: v for k, v in line.items() if k != "tax_percent"},
+                **{k: v for k, v in line.items() if k not in ("tax_percent", "tags")},
             )
         )
 
@@ -387,8 +440,15 @@ def update_pos_sale(
             payload.items,
             apply_stock=(new_status == "completed"),
         )
+        tag_discount, tag_applied, _gross = _tag_discount_for(
+            db, employee.shop_id, prepared
+        )
         discount_value, discount, tax, total = _sale_totals(
-            payload, prepared, subtotal, _sale_tax_inclusive(db, employee.shop_id)
+            payload,
+            prepared,
+            subtotal,
+            _sale_tax_inclusive(db, employee.shop_id),
+            tag_discount,
         )
         if new_status == "draft":
             payments, payment_method = [], payload.payment_method
@@ -450,6 +510,8 @@ def update_pos_sale(
         sale.discount = discount
         sale.discount_type = payload.discount_type
         sale.discount_value = discount_value
+        sale.tag_discount = tag_discount
+        sale.tag_discounts = tag_applied
         sale.payments = payments
         sale.tax = tax
         sale.total = total
@@ -461,7 +523,13 @@ def update_pos_sale(
 
         for line in prepared:
             sale.lines.append(
-                PosSaleLine(**{k: v for k, v in line.items() if k != "tax_percent"})
+                PosSaleLine(
+                    **{
+                        k: v
+                        for k, v in line.items()
+                        if k not in ("tax_percent", "tags")
+                    }
+                )
             )
     except HTTPException:
         db.rollback()
