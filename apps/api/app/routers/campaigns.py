@@ -1,5 +1,3 @@
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -16,11 +14,10 @@ from app.schemas import (
     SegmentMemberOut,
     SegmentPreviewOut,
 )
+from app.services.marketing_dispatch import dispatch_campaign_record
 from app.services.segments import count_audience, list_audience, member_dict
 
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
-
-MAX_AUDIENCE = 5000
 
 
 def _recipient_counts(db: Session, campaign_id: int) -> dict[str, int]:
@@ -244,76 +241,20 @@ def dispatch_campaign(
     db: Session = Depends(get_db),
     employee: Employee = Depends(get_current_employee),
 ):
-    """Materialise the audience and mark pending recipients as sent.
+    """Materialise the audience and deliver pending recipients.
 
-    Delivery is simulated (no external provider) so the workflow and tracking
-    are in place for a later WhatsApp/SMS/email integration.
+    WhatsApp/SMS use the shop's connected provider (Meta Cloud API / Twilio)
+    via the messaging service, falling back to simulated delivery when no
+    connection is configured.
     """
     campaign = _get_campaign(db, campaign_id)
     if campaign.shop_id != employee.shop_id:
         raise HTTPException(status_code=403, detail="Cross-shop access denied")
 
-    existing = int(
-        db.scalar(
-            select(func.count())
-            .select_from(CampaignRecipient)
-            .where(CampaignRecipient.campaign_id == campaign.id)
-        )
-        or 0
-    )
-    if existing == 0:
-        members = list_audience(
-            db,
-            campaign.shop_id,
-            campaign.audience or "customers",
-            campaign.filters or {},
-            limit=MAX_AUDIENCE,
-            offset=0,
-        )
-        for member in members:
-            db.add(
-                CampaignRecipient(
-                    campaign_id=campaign.id,
-                    customer_id=None if campaign.audience == "leads" else member.id,
-                    lead_id=member.id if campaign.audience == "leads" else None,
-                    name=member.name,
-                    phone=member.phone or "",
-                    email=member.email or "",
-                    status="pending",
-                )
-            )
-        db.flush()
-
-    recipients = list(
-        db.scalars(
-            select(CampaignRecipient).where(
-                CampaignRecipient.campaign_id == campaign.id
-            )
-        )
-    )
-    now = datetime.now(timezone.utc)
-    sent = 0
-    failed = 0
-    for recipient in recipients:
-        if recipient.status != "pending":
-            continue
-        contact = recipient.email if campaign.channel == "email" else recipient.phone
-        if not contact:
-            recipient.status = "failed"
-            recipient.error = "Missing contact for channel"
-            failed += 1
-        else:
-            recipient.status = "sent"
-            recipient.sent_at = now
-            recipient.error = None
-            sent += 1
-
-    campaign.status = "completed"
-    db.commit()
-    db.refresh(campaign)
+    total, sent, failed = dispatch_campaign_record(db, campaign)
     return CampaignDispatchOut(
         campaign=_campaign_out(db, campaign),
-        recipients_total=len(recipients),
+        recipients_total=total,
         sent=sent,
         failed=failed,
     )

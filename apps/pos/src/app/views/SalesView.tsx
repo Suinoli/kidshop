@@ -3,6 +3,7 @@ import {
   usePosSales,
   usePosSettings,
   useShops,
+  useUpdateGoogleReview,
   useUpdatePosSale,
 } from "@shopkid/api";
 import type { PosSale } from "@shopkid/schemas";
@@ -148,6 +149,16 @@ export function SalesView({ shopId }: { shopId: string }) {
   const pageItems = rows.reduce((sum, sale) => sum + sale.itemsCount, 0);
 
   const updateSale = useUpdatePosSale();
+  const updateGoogleReview = useUpdateGoogleReview();
+
+  const toggleGoogleReview = (sale: PosSale) => {
+    setActionError("");
+    const next = sale.googleReviewStatus === "done" ? "pending" : "done";
+    updateGoogleReview.mutate(
+      { shopId, saleId: Number(sale.id), status: next },
+      { onError: (error) => setActionError(error.message) },
+    );
+  };
   const [editingSale, setEditingSale] = useState<PosSale | null>(null);
   const [draftLines, setDraftLines] = useState<DraftLine[]>([]);
   const [draftDate, setDraftDate] = useState("");
@@ -355,6 +366,7 @@ export function SalesView({ shopId }: { shopId: string }) {
                   <th>Reference</th>
                   <th>Date</th>
                   <th>Customer</th>
+                  <th>Google review</th>
                   <th>Items</th>
                   <th>Payment</th>
                   <th className="right">Total</th>
@@ -383,6 +395,41 @@ export function SalesView({ shopId }: { shopId: string }) {
                           })}
                     </td>
                     <td>{sale.customerName ?? "Walk-in"}</td>
+                    <td>
+                      {sale.status === "completed" && sale.customerId ? (
+                        <div className="row-actions compact">
+                          <span
+                            className={`badge ${
+                              sale.googleReviewStatus === "done"
+                                ? "mint"
+                                : sale.googleReviewStatus === "requested"
+                                  ? "draft"
+                                  : sale.googleReviewStatus === "skipped"
+                                    ? "draft"
+                                    : "danger"
+                            }`}
+                          >
+                            {sale.googleReviewStatus === "done"
+                              ? "Done"
+                              : sale.googleReviewStatus === "requested"
+                                ? "Requested"
+                                : sale.googleReviewStatus === "skipped"
+                                  ? "Skipped"
+                                  : "Pending"}
+                          </span>
+                          <button
+                            className="btn tiny"
+                            type="button"
+                            disabled={updateGoogleReview.isPending}
+                            onClick={() => toggleGoogleReview(sale)}
+                          >
+                            {sale.googleReviewStatus === "done" ? "Undo" : "Mark done"}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="muted tiny">—</span>
+                      )}
+                    </td>
                     <td>{sale.itemsCount}</td>
                     <td>{sale.paymentMethod}</td>
                     <td className="strong right">{formatINR(sale.total)}</td>
@@ -440,7 +487,7 @@ export function SalesView({ shopId }: { shopId: string }) {
                 ))}
                 {!rows.length && (
                   <tr>
-                    <td colSpan={8} className="muted center pad">
+                    <td colSpan={9} className="muted center pad">
                       No sales in this period.
                     </td>
                   </tr>
@@ -448,7 +495,7 @@ export function SalesView({ shopId }: { shopId: string }) {
               </tbody>
               <tfoot>
                 <tr className="summary-row">
-                  <td colSpan={3}>
+                  <td colSpan={4}>
                     Page total · {rows.length} order(s)
                   </td>
                   <td>{pageItems}</td>

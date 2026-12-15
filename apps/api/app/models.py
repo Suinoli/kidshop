@@ -337,6 +337,106 @@ class Lead(Base, TimestampMixin):
         return []
 
 
+class MarketingConnection(Base, TimestampMixin):
+    """Per-shop credentials for outbound marketing channels (WhatsApp/SMS).
+
+    WhatsApp uses the Meta Cloud API (phone_number_id + access_token); SMS uses
+    Twilio (account_sid + auth_token + from_number). Secret values are stored
+    in ``config`` and masked in API responses.
+    """
+
+    __tablename__ = "marketing_connections"
+    __table_args__ = (
+        UniqueConstraint("shop_id", "channel", name="uq_marketing_connection"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # whatsapp | sms
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    # meta | twilio
+    provider: Mapped[str] = mapped_column(String(24), default="")
+    # connected | disconnected | error
+    status: Mapped[str] = mapped_column(String(16), default="disconnected")
+    account_ref: Mapped[str] = mapped_column(String(160), default="")
+    phone_number: Mapped[str] = mapped_column(String(24), default="")
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_tested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class MarketingSetting(Base, TimestampMixin):
+    """Per-shop marketing preferences (Google reviews + repeat-purchase radar)."""
+
+    __tablename__ = "marketing_settings"
+    __table_args__ = (UniqueConstraint("shop_id", name="uq_marketing_setting_shop"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    google_review_link: Mapped[str] = mapped_column(String(500), default="")
+    google_message_template: Mapped[str] = mapped_column(Text, default="")
+    google_default_channel: Mapped[str] = mapped_column(String(16), default="whatsapp")
+    rebuy_recurrence_days: Mapped[int] = mapped_column(Integer, default=365)
+    rebuy_first_lead_days: Mapped[int] = mapped_column(Integer, default=25)
+    rebuy_second_lead_days: Mapped[int] = mapped_column(Integer, default=14)
+    rebuy_default_channel: Mapped[str] = mapped_column(String(16), default="whatsapp")
+    rebuy_message_template: Mapped[str] = mapped_column(Text, default="")
+
+
+class RebuyReminder(Base, TimestampMixin):
+    """A sent or scheduled repeat-purchase reminder for one prediction cycle."""
+
+    __tablename__ = "rebuy_reminders"
+    __table_args__ = (
+        UniqueConstraint(
+            "shop_id",
+            "customer_id",
+            "product_key",
+            "predicted_date",
+            "stage",
+            name="uq_rebuy_reminder",
+        ),
+        Index("ix_rebuy_reminders_status", "shop_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id", ondelete="SET NULL"), nullable=True
+    )
+    product_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    product_name: Mapped[str] = mapped_column(String(255), default="")
+    customer_name: Mapped[str] = mapped_column(String(255), default="")
+    phone: Mapped[str] = mapped_column(String(24), default="")
+    last_purchase_date: Mapped[date] = mapped_column(Date, nullable=False)
+    predicted_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # first | second
+    stage: Mapped[str] = mapped_column(String(8), nullable=False)
+    channel: Mapped[str] = mapped_column(String(16), default="whatsapp")
+    message: Mapped[str] = mapped_column(Text, default="")
+    # scheduled | sent | failed | cancelled
+    status: Mapped[str] = mapped_column(String(16), default="scheduled")
+    scheduled_for: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    provider_message_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
 class Employee(Base, TimestampMixin):
     __tablename__ = "employees"
 
@@ -418,6 +518,17 @@ class PosSale(Base, TimestampMixin):
     sale_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     # Free-text order note. Deliberately NOT printed on the customer invoice.
     note: Mapped[str] = mapped_column(Text, default="")
+    # Post-sale Google review tracking (none | pending | requested | done | skipped).
+    google_review_status: Mapped[str] = mapped_column(
+        String(16), default="none", index=True
+    )
+    google_review_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    google_review_marked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    google_review_note: Mapped[str] = mapped_column(String(255), default="")
     sold_by_employee_id: Mapped[int | None] = mapped_column(
         ForeignKey("employees.id"), nullable=True
     )
@@ -1243,4 +1354,5 @@ class CampaignRecipient(Base, TimestampMixin):
     sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    provider_message_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     error: Mapped[str | None] = mapped_column(String(255), nullable=True)
