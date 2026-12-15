@@ -21,6 +21,7 @@ from app.models import (
     PlatformLeadContact,
 )
 from app.services.common import normalize_phone
+from app.services.lead_merge import merge_lead_snapshot
 from app.services.lead_wallet import add_credits, get_or_create_wallet
 
 FACET_KEYS = (
@@ -564,23 +565,57 @@ def purchase_leads(
             or f"Platform Lead #{lead.id}"
         )
         tags = [str(tag) for tag in (lead.tags or [])]
-        shop_lead = Lead(
-            shop_id=shop_id,
-            name=lead_name[:255],
-            phone=contact.phone if contact else None,
-            email=contact.email if contact else None,
-            city=lead.city or None,
-            source="platform",
-            stage="new",
-            notes=(
-                f"Purchased from Lead Marketplace · platform lead #{lead.id}"
-                f" · {lead.source_kind or 'source'}:{lead.source_name or '-'}"
-            ),
-            tags_text=", ".join(tags) or None,
-            lead_type="platform",
-            platform_lead_id=lead.id,
+        platform_note = (
+            f"Purchased from Lead Marketplace · platform lead #{lead.id}"
+            f" · {lead.source_kind or 'source'}:{lead.source_name or '-'}"
         )
-        db.add(shop_lead)
+        incoming = {
+            "name": lead_name,
+            "phone": contact.phone if contact else "",
+            "email": contact.email if contact else "",
+            "city": lead.city or "",
+            "source": "platform",
+            "stage": "new",
+            "notes": platform_note,
+            "tags": tags,
+        }
+        phone = normalize_phone(contact.phone) if contact else None
+        existing_shop_lead = None
+        if phone:
+            existing_shop_lead = db.scalar(
+                select(Lead)
+                .where(
+                    Lead.shop_id == shop_id,
+                    Lead.lead_type == "shop",
+                    Lead.phone == phone,
+                )
+                .order_by(Lead.id.asc())
+            )
+        if existing_shop_lead is not None:
+            # Same person already exists from another source: merge, don't duplicate.
+            shop_lead = existing_shop_lead
+            merge_lead_snapshot(
+                shop_lead,
+                incoming,
+                source="platform",
+                default_source="platform",
+            )
+            if shop_lead.platform_lead_id is None:
+                shop_lead.platform_lead_id = lead.id
+        else:
+            shop_lead = Lead(
+                shop_id=shop_id,
+                name="",
+                lead_type="platform",
+                platform_lead_id=lead.id,
+            )
+            db.add(shop_lead)
+            merge_lead_snapshot(
+                shop_lead,
+                incoming,
+                source="platform",
+                default_source="platform",
+            )
         db.flush()
         purchase.shop_lead_id = shop_lead.id
         lead.purchased_count = int(lead.purchased_count or 0) + 1

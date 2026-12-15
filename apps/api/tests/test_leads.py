@@ -1,4 +1,4 @@
-from app.models import Customer, Employee
+from app.models import Customer, Employee, Lead
 from app.routers.leads import (
     convert_lead,
     create_lead,
@@ -120,6 +120,24 @@ def test_convert_lead_creates_customer_with_tags(db):
     assert db.query(Customer).count() == 1
 
 
+def test_manual_rename_preserves_previous_name_as_alias(db):
+    employee = _employee(db)
+    lead = create_lead(
+        LeadCreate(name="Priya", phone="9000000020", source="manual"),
+        shop_id="s1",
+        db=db,
+        employee=employee,
+    )
+    updated = update_lead(
+        lead.id,
+        LeadUpdate(name="Priya Sharma"),
+        db=db,
+        employee=employee,
+    )
+    assert updated.name == "Priya Sharma"
+    assert '[manual] Alias: "Priya"' in (updated.notes or "")
+
+
 def test_convert_lead_reuses_existing_customer_by_phone(db):
     employee = _employee(db)
     existing = Customer(shop_id="s1", name="Existing", phone="9000000004")
@@ -137,3 +155,54 @@ def test_convert_lead_reuses_existing_customer_by_phone(db):
     assert result.customer.id == existing.id
     # Existing customer was enriched with the lead's tag.
     assert "PLH" in result.customer.tags
+
+
+def test_create_lead_merges_duplicate_phone_from_another_source(db):
+    employee = _employee(db)
+    first = create_lead(
+        LeadCreate(
+            name="Neha Sharma",
+            phone="9000000010",
+            email="neha@example.com",
+            city="Mumbai",
+            source="whatsapp",
+            stage="qualified",
+            notes="Prefers WhatsApp",
+            tags=["SDA", "women"],
+        ),
+        shop_id="s1",
+        db=db,
+        employee=employee,
+    )
+
+    merged = create_lead(
+        LeadCreate(
+            name="Neha S.",
+            phone="+91 90000 00010",
+            email="neha.new@example.com",
+            city="Pune",
+            source="instagram",
+            stage="new",
+            notes="Asked about new arrivals",
+            tags=["vip", "women"],
+        ),
+        shop_id="s1",
+        db=db,
+        employee=employee,
+    )
+
+    assert merged.id == first.id
+    assert db.query(Lead).filter_by(shop_id="s1").count() == 1
+    assert merged.name == "Neha Sharma"  # canonical name preserved
+    assert merged.source == "whatsapp"  # original source preserved
+    assert merged.city == "Mumbai"  # existing value not overwritten
+    assert merged.email == "neha@example.com"
+    assert merged.stage == "qualified"  # not downgraded to 'new'
+    assert set(merged.tags) == {"SDA", "women", "vip"}
+    notes = merged.notes or ""
+    assert "[whatsapp] Prefers WhatsApp" in notes
+    assert '[instagram] Alias: "Neha S."' in notes
+    assert "[instagram] Alt email: neha.new@example.com" in notes
+    assert "[instagram] Alt city: Pune" in notes
+    assert "Also seen from: instagram" in notes
+    assert "[instagram] Asked about new arrivals" in notes

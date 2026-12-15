@@ -7,8 +7,10 @@ mapped to the shop's ``man`` / ``women`` tag convention.
 Rules:
 - Skip blank rows.
 - Normalise phone to the last 10 digits; dedupe within the file.
-- Upsert by (shop_id, phone); rows without a phone are deduped by name.
-- Existing tags are merged with imported tags (gender adds ``man``/``women``).
+- Match existing leads by phone, then email, then name-only lead.
+- Merge non-destructively: keep canonical name/source and advanced stage, fill
+  blank fields, union tags (with gender-conflict protection), and append notes
+  with source labels. Alternate names are stored as alias lines in notes.
 - Platform lead snapshots (``lead_type='platform'``) are left untouched.
 """
 
@@ -24,9 +26,9 @@ from app.models import ImportBatch, Lead, Shop
 from app.schemas import ImportErrorItem, ImportReport
 from app.services.common import clean, normalize_phone, text_or_none
 from app.services.customer_tags import normalize_tags
+from app.services.lead_merge import merge_lead_snapshot
 
 MAX_ERRORS = 200
-VALID_STAGES = {"new", "contacted", "qualified", "converted", "lost"}
 
 HEADER_ALIASES: dict[str, tuple[str, ...]] = {
     "name": (
@@ -93,10 +95,6 @@ def _gender_tag(raw: object) -> str | None:
     return GENDER_TAGS.get(key)
 
 
-def _merge_tags(existing: list[str], incoming: list[str]) -> list[str]:
-    return normalize_tags([*existing, *incoming])
-
-
 def import_leads(
     db: Session,
     content: str,
@@ -130,22 +128,29 @@ def import_leads(
         )
     )
     by_phone = {lead.phone: lead for lead in existing_leads if lead.phone}
+    by_email = {lead.email.lower(): lead for lead in existing_leads if lead.email}
     by_name_no_phone = {
         lead.name.lower(): lead for lead in existing_leads if not lead.phone
     }
     seen_phones: set[str] = set()
+    seen_emails: set[str] = set()
     seen_names_without_phone: set[str] = set()
 
     created = 0
     updated = 0
     skipped = 0
     tags_added = 0
+    notes_added = 0
+    aliases_added = 0
+    fields_filled = 0
 
     for index, row in enumerate(rows, start=2):
         name = _value(row, header_map, "name")
         phone = normalize_phone(_value(row, header_map, "phone"))
+        email = text_or_none(_value(row, header_map, "email"))
+        email_key = email.lower() if email else None
 
-        if not name and not phone:
+        if not name and not phone and not email:
             skipped += 1
             continue
         if phone:
@@ -153,6 +158,11 @@ def import_leads(
                 skipped += 1
                 continue
             seen_phones.add(phone)
+        elif email_key:
+            if email_key in seen_emails:
+                skipped += 1
+                continue
+            seen_emails.add(email_key)
         else:
             key = name.lower()
             if key in seen_names_without_phone:
@@ -161,54 +171,55 @@ def import_leads(
             seen_names_without_phone.add(key)
 
         try:
-            lead = by_phone.get(phone) if phone else by_name_no_phone.get(name.lower())
+            lead = None
+            if phone:
+                lead = by_phone.get(phone)
+            if lead is None and email_key:
+                lead = by_email.get(email_key)
+            if lead is None and name:
+                candidate = by_name_no_phone.get(name.lower())
+                if candidate is not None and not candidate.phone:
+                    lead = candidate
             is_new = lead is None
             if lead is None:
-                lead = Lead(
-                    shop_id=shop_id,
-                    name=(name or phone or "Unknown")[:255],
-                    lead_type="shop",
-                )
+                lead = Lead(shop_id=shop_id, name="", lead_type="shop")
                 db.add(lead)
-                if phone:
-                    by_phone[phone] = lead
-                else:
-                    by_name_no_phone[name.lower()] = lead
                 created += 1
             else:
                 updated += 1
-
-            if name:
-                lead.name = name[:255]
-            elif is_new and phone:
-                lead.name = phone
-            lead.phone = phone or lead.phone
-            lead.email = text_or_none(_value(row, header_map, "email")) or lead.email
-            lead.company = (
-                text_or_none(_value(row, header_map, "company")) or lead.company
-            )
-            lead.city = text_or_none(_value(row, header_map, "city")) or lead.city
-            lead.source = text_or_none(_value(row, header_map, "source")) or (
-                lead.source or "csv-import"
-            )
-            stage = clean(_value(row, header_map, "stage")).lower()
-            if stage in VALID_STAGES:
-                lead.stage = stage
-            elif is_new:
-                lead.stage = "new"
-            notes = text_or_none(_value(row, header_map, "notes"))
-            if notes:
-                lead.notes = notes
-            # If the row was matched by phone but had a previously empty name,
-            # fill it in from the CSV.
 
             incoming_tags = normalize_tags(_value(row, header_map, "tags"))
             gender_tag = _gender_tag(_value(row, header_map, "gender"))
             if gender_tag:
                 incoming_tags = normalize_tags([*incoming_tags, gender_tag])
-            merged_tags = _merge_tags(lead.tags, incoming_tags)
-            tags_added += max(0, len(merged_tags) - len(lead.tags))
-            lead.tags_text = ", ".join(merged_tags)[:255] or None
+
+            stats = merge_lead_snapshot(
+                lead,
+                {
+                    "name": name,
+                    "phone": phone or "",
+                    "email": email or "",
+                    "company": _value(row, header_map, "company"),
+                    "city": _value(row, header_map, "city"),
+                    "source": _value(row, header_map, "source"),
+                    "stage": _value(row, header_map, "stage"),
+                    "notes": _value(row, header_map, "notes"),
+                    "tags": incoming_tags,
+                },
+                source=_value(row, header_map, "source") or "csv-import",
+                default_source="csv-import",
+            )
+            tags_added += stats["tags_added"]
+            notes_added += stats["notes_added"]
+            aliases_added += stats["aliases_added"]
+            fields_filled += stats["fields_filled"]
+
+            if lead.phone:
+                by_phone[lead.phone] = lead
+            if lead.email:
+                by_email[lead.email.lower()] = lead
+            if not lead.phone and lead.name:
+                by_name_no_phone[lead.name.lower()] = lead
         except Exception as exc:  # noqa: BLE001 - report per-row errors
             if len(report.errors) < MAX_ERRORS:
                 report.errors.append(ImportErrorItem(row=index, message=str(exc)))
@@ -221,6 +232,9 @@ def import_leads(
         "leads_created": created,
         "leads_updated": updated,
         "tags_added": tags_added,
+        "notes_added": notes_added,
+        "aliases_added": aliases_added,
+        "fields_filled": fields_filled,
     }
 
     if dry_run:
