@@ -477,6 +477,10 @@ export const PosSaleSchema = z.object({
   status: z.string().default("completed"),
   saleDate: z.string().nullable().optional(),
   note: z.string().default(""),
+  googleReviewStatus: z.string().default("none"),
+  googleReviewRequestedAt: z.string().nullable().optional(),
+  googleReviewMarkedAt: z.string().nullable().optional(),
+  googleReviewNote: z.string().default(""),
   soldByName: z.string().nullable().optional(),
   salesEmployeeId: z.string().nullable().optional(),
   salesPersonName: z.string().nullable().optional(),
@@ -484,6 +488,102 @@ export const PosSaleSchema = z.object({
   lines: z.array(PosSaleLineSchema).default([]),
 });
 export type PosSale = z.infer<typeof PosSaleSchema>;
+
+/* ------------------------------------------------------------------ */
+/* Marketing hub (SMS/WhatsApp, Google reviews, Rebuy Radar)           */
+/* ------------------------------------------------------------------ */
+
+export const MarketingConnectionSchema = z.object({
+  id: z.number(),
+  shopId: z.string(),
+  channel: z.string(),
+  provider: z.string().default(""),
+  status: z.string().default("disconnected"),
+  accountRef: z.string().default(""),
+  phoneNumber: z.string().default(""),
+  config: z.record(z.unknown()).default({}),
+  connected: z.boolean().default(false),
+  lastTestedAt: z.string().nullable().optional(),
+  lastError: z.string().nullable().optional(),
+});
+export type MarketingConnection = z.infer<typeof MarketingConnectionSchema>;
+
+export const MarketingSettingSchema = z.object({
+  shopId: z.string(),
+  googleReviewLink: z.string().default(""),
+  googleMessageTemplate: z.string().default(""),
+  googleDefaultChannel: z.string().default("whatsapp"),
+  rebuyRecurrenceDays: z.number().int().default(365),
+  rebuyFirstLeadDays: z.number().int().default(25),
+  rebuySecondLeadDays: z.number().int().default(14),
+  rebuyDefaultChannel: z.string().default("whatsapp"),
+  rebuyMessageTemplate: z.string().default(""),
+});
+export type MarketingSetting = z.infer<typeof MarketingSettingSchema>;
+
+export const GoogleReviewSchema = z.object({
+  saleId: z.number(),
+  reference: z.string(),
+  customerId: z.number().nullable().optional(),
+  customerName: z.string().default(""),
+  customerPhone: z.string().default(""),
+  saleDate: z.string().nullable().optional(),
+  total: z.number().default(0),
+  status: z.string().default("pending"),
+  requestedAt: z.string().nullable().optional(),
+  markedAt: z.string().nullable().optional(),
+  note: z.string().default(""),
+});
+export type GoogleReview = z.infer<typeof GoogleReviewSchema>;
+
+export const GoogleReviewSendResultSchema = z.object({
+  sent: z.number(),
+  failed: z.number(),
+  skipped: z.number(),
+  details: z
+    .array(
+      z.object({
+        saleId: z.number(),
+        customerName: z.string().default(""),
+        status: z.string(),
+        error: z.string().nullable().optional(),
+      }),
+    )
+    .default([]),
+});
+export type GoogleReviewSendResult = z.infer<
+  typeof GoogleReviewSendResultSchema
+>;
+
+export const RebuyPredictionSchema = z.object({
+  customerId: z.number(),
+  customerName: z.string().default(""),
+  phone: z.string().default(""),
+  productId: z.number().nullable().optional(),
+  productKey: z.string(),
+  productName: z.string().default(""),
+  lastPurchaseDate: z.string(),
+  predictedDate: z.string(),
+  firstDueDate: z.string(),
+  secondDueDate: z.string(),
+  firstSentAt: z.string().nullable().optional(),
+  secondSentAt: z.string().nullable().optional(),
+  firstScheduledFor: z.string().nullable().optional(),
+  secondScheduledFor: z.string().nullable().optional(),
+  status: z.string().default("upcoming"),
+  daysUntil: z.number().int().default(0),
+});
+export type RebuyPrediction = z.infer<typeof RebuyPredictionSchema>;
+
+export const RebuyReminderResultSchema = z.object({
+  id: z.number().nullable().optional(),
+  ok: z.boolean().default(true),
+  status: z.string().default("sent"),
+  providerMessageId: z.string().nullable().optional(),
+  error: z.string().nullable().optional(),
+  simulated: z.boolean().default(false),
+});
+export type RebuyReminderResult = z.infer<typeof RebuyReminderResultSchema>;
 
 /* ------------------------------------------------------------------ */
 /* Seller onboarding & workspace (Phase B)                             */

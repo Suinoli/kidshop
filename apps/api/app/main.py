@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -13,15 +15,18 @@ from app.routers import (
     catalog_meta,
     channels,
     customers,
+    google_reviews,
     imports,
     inventory,
     leads,
+    marketing,
     ops,
     pos_returns,
     pos_sales,
     pos_settings,
     products,
     promotions,
+    rebuy,
     segments,
     sellers,
     shops,
@@ -31,6 +36,20 @@ from app.routers import (
 )
 from app.schema_sync import ensure_schema
 from app.seed import seed_database
+from app.services.marketing_dispatch import run_due_tasks
+
+log = logging.getLogger(__name__)
+
+
+async def _scheduler_loop() -> None:
+    """Dispatch scheduled campaigns and repeat-purchase reminders."""
+    while True:
+        try:
+            with SessionLocal() as db:
+                run_due_tasks(db)
+        except Exception:  # pragma: no cover - defensive scheduler guard
+            log.exception("marketing scheduler tick failed")
+        await asyncio.sleep(30)
 
 
 @asynccontextmanager
@@ -41,7 +60,14 @@ async def lifespan(app: FastAPI):
     if settings.seed_demo:
         with SessionLocal() as db:
             seed_database(db)
-    yield
+    task = (
+        asyncio.create_task(_scheduler_loop()) if settings.scheduler_enabled else None
+    )
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
 
 
 app = FastAPI(
@@ -79,6 +105,9 @@ app.include_router(promotions.router, prefix=api_prefix)
 app.include_router(catalog_meta.categories_router, prefix=api_prefix)
 app.include_router(catalog_meta.tags_router, prefix=api_prefix)
 app.include_router(tag_discounts.router, prefix=api_prefix)
+app.include_router(marketing.router, prefix=api_prefix)
+app.include_router(google_reviews.router, prefix=api_prefix)
+app.include_router(rebuy.router, prefix=api_prefix)
 app.include_router(ops.router, prefix=api_prefix)
 app.include_router(sellers.router, prefix=api_prefix)
 app.include_router(catalog.router, prefix=api_prefix)

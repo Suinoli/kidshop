@@ -2126,3 +2126,78 @@ input {
   border-radius: 8px;
   background: #fff;
 }
+
+/* Marketing hub */
+.marketing-connections {
+  padding: 12px;
+}
+
+.marketing-connection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.marketing-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #fff;
+}
+
+.marketing-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.marketing-card-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.marketing-tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+
+.marketing-stats {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.marketing-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.marketing-section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px 0;
+}
+
+.marketing-section-title h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.marketing-test-row {
+  padding-top: 4px;
+}
+
+.inline-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

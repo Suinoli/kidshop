@@ -20,6 +20,10 @@ React + TypeScript POS, built with Nx. This is the **first app** of the marketpl
 - **Zod** — runtime validation of every domain object
 - **Zustand** — local cart state
 
+## Marketing hub
+
+The POS Marketing page has **SMS & WhatsApp**, **Google Marketing**, **Rebuy Radar** (repeat-purchase reminders) and **Segments** tabs. See [`docs/marketing-hub.md`](docs/marketing-hub.md) for Meta/Twilio connection steps, scheduling, and prediction rules.
+
 ## Run
 
 ```bash

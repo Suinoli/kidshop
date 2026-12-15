@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 720
     auto_create_tables: bool = True
     seed_demo: bool = True
+    # Background loop that dispatches scheduled campaigns / reminder messages.
+    scheduler_enabled: bool = True
     cors_origins: str = "http://localhost:4200,http://localhost:4300"
     # Optional regex to allow dynamic origins (e.g. Vercel preview URLs).
     cors_origin_regex: str = ""

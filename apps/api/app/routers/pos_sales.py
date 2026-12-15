@@ -386,6 +386,9 @@ def create_pos_sale(
         sale_date=payload.sale_date or date.today(),
         note=(payload.note or "").strip(),
         status=payload.status,
+        google_review_status=(
+            "pending" if (not is_draft and payload.customer_id is not None) else "none"
+        ),
         sold_by_employee_id=employee.id,
         sales_employee_id=payload.sales_employee_id or employee.id,
     )
@@ -519,6 +522,20 @@ def update_pos_sale(
         sale.sale_date = payload.sale_date or sale.sale_date or date.today()
         sale.note = (payload.note or "").strip()
         sale.status = new_status
+        # Keep Google review tracking aligned with the customer + status.
+        if new_status == "completed" and payload.customer_id is not None:
+            if payload.customer_id != old_customer_id:
+                sale.google_review_status = "pending"
+                sale.google_review_requested_at = None
+                sale.google_review_marked_at = None
+                sale.google_review_note = ""
+            elif (sale.google_review_status or "none") == "none":
+                sale.google_review_status = "pending"
+        elif new_status == "draft" or payload.customer_id is None:
+            sale.google_review_status = "none"
+            sale.google_review_requested_at = None
+            sale.google_review_marked_at = None
+            sale.google_review_note = ""
         sale.sales_employee_id = payload.sales_employee_id or sale.sales_employee_id
 
         for line in prepared:

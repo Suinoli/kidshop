@@ -402,6 +402,7 @@ class CampaignRecipientOut(BaseModel):
     email: str = ""
     status: str = "pending"
     sent_at: datetime | None = None
+    provider_message_id: str | None = None
     error: str | None = None
 
 
@@ -410,6 +411,145 @@ class CampaignDispatchOut(BaseModel):
     recipients_total: int
     sent: int
     failed: int
+
+
+# --- Marketing hub: connections, settings, Google reviews, repeat radar ---
+
+MarketingChannel = Literal["whatsapp", "sms"]
+
+
+class MarketingConnectionUpdate(BaseModel):
+    provider: str = Field(default="", max_length=24)
+    account_ref: str = Field(default="", max_length=160)
+    phone_number: str = Field(default="", max_length=24)
+    config: dict = {}
+    status: Literal["connected", "disconnected"] = "connected"
+
+
+class MarketingConnectionOut(BaseModel):
+    id: int
+    shop_id: str
+    channel: str
+    provider: str = ""
+    status: str = "disconnected"
+    account_ref: str = ""
+    phone_number: str = ""
+    config: dict = {}
+    connected: bool = False
+    last_tested_at: datetime | None = None
+    last_error: str | None = None
+
+
+class MarketingTestIn(BaseModel):
+    to: str = Field(min_length=3, max_length=24)
+    message: str = Field(default="ShopKid test message", max_length=1000)
+
+
+class MarketingTestOut(BaseModel):
+    ok: bool
+    provider_message_id: str | None = None
+    error: str | None = None
+    simulated: bool = False
+
+
+class MarketingSettingOut(BaseModel):
+    shop_id: str
+    google_review_link: str = ""
+    google_message_template: str = ""
+    google_default_channel: str = "whatsapp"
+    rebuy_recurrence_days: int = 365
+    rebuy_first_lead_days: int = 25
+    rebuy_second_lead_days: int = 14
+    rebuy_default_channel: str = "whatsapp"
+    rebuy_message_template: str = ""
+
+
+class MarketingSettingUpdate(BaseModel):
+    google_review_link: str | None = Field(default=None, max_length=500)
+    google_message_template: str | None = Field(default=None, max_length=2000)
+    google_default_channel: MarketingChannel | None = None
+    rebuy_recurrence_days: int | None = Field(default=None, ge=7, le=1825)
+    rebuy_first_lead_days: int | None = Field(default=None, ge=0, le=180)
+    rebuy_second_lead_days: int | None = Field(default=None, ge=0, le=180)
+    rebuy_default_channel: MarketingChannel | None = None
+    rebuy_message_template: str | None = Field(default=None, max_length=2000)
+
+
+class GoogleReviewOut(BaseModel):
+    sale_id: int
+    reference: str
+    customer_id: int | None = None
+    customer_name: str = ""
+    customer_phone: str = ""
+    sale_date: date | None = None
+    total: float = 0
+    status: str = "pending"
+    requested_at: datetime | None = None
+    marked_at: datetime | None = None
+    note: str = ""
+
+
+class GoogleReviewUpdate(BaseModel):
+    status: Literal["pending", "requested", "done", "skipped"]
+    note: str | None = Field(default=None, max_length=255)
+
+
+class GoogleReviewSendIn(BaseModel):
+    channel: MarketingChannel | None = None
+    message: str | None = Field(default=None, max_length=2000)
+    sale_ids: list[int] = []
+
+
+class GoogleReviewSendDetail(BaseModel):
+    sale_id: int
+    customer_name: str = ""
+    status: str
+    error: str | None = None
+
+
+class GoogleReviewSendOut(BaseModel):
+    sent: int
+    failed: int
+    skipped: int
+    details: list[GoogleReviewSendDetail] = []
+
+
+class RebuyPredictionOut(BaseModel):
+    customer_id: int
+    customer_name: str = ""
+    phone: str = ""
+    product_id: int | None = None
+    product_key: str
+    product_name: str = ""
+    last_purchase_date: date
+    predicted_date: date
+    first_due_date: date
+    second_due_date: date
+    first_sent_at: datetime | None = None
+    second_sent_at: datetime | None = None
+    first_scheduled_for: datetime | None = None
+    second_scheduled_for: datetime | None = None
+    status: str = "upcoming"
+    days_until: int = 0
+
+
+class RebuyReminderIn(BaseModel):
+    customer_id: int
+    product_key: str = Field(min_length=1, max_length=160)
+    predicted_date: date
+    stage: Literal["first", "second"]
+    channel: MarketingChannel | None = None
+    message: str | None = Field(default=None, max_length=2000)
+    scheduled_for: datetime | None = None
+
+
+class RebuyReminderOut(BaseModel):
+    id: int | None = None
+    ok: bool = True
+    status: str = "sent"
+    provider_message_id: str | None = None
+    error: str | None = None
+    simulated: bool = False
 
 
 class EmployeeOut(BaseModel):
@@ -549,6 +689,10 @@ class PosSaleOut(BaseModel):
     payment_method: str
     sale_date: date | None = None
     note: str = ""
+    google_review_status: str = "none"
+    google_review_requested_at: datetime | None = None
+    google_review_marked_at: datetime | None = None
+    google_review_note: str = ""
     status: str = "completed"
     sold_by_employee_id: int | None = None
     sold_by_name: str | None = None
