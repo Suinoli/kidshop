@@ -10,6 +10,12 @@ import {
   ProductSchema,
   TagDiscountSchema,
   BulkTagResultSchema,
+  MarketingConnectionSchema,
+  MarketingSettingSchema,
+  GoogleReviewSchema,
+  GoogleReviewSendResultSchema,
+  RebuyPredictionSchema,
+  RebuyReminderResultSchema,
   LedgerEntrySchema,
   LeadSchema,
   LeadSummarySchema,
@@ -40,6 +46,12 @@ import {
   type Product,
   type TagDiscount,
   type BulkTagResult,
+  type MarketingConnection,
+  type MarketingSetting,
+  type GoogleReview,
+  type GoogleReviewSendResult,
+  type RebuyPrediction,
+  type RebuyReminderResult,
   type BusinessType,
   type FulfillmentOption,
   type LedgerEntry,
@@ -224,6 +236,10 @@ interface ApiPosSale {
     discount: number;
   }[];
   payments: { method: string; amount: number }[];
+  google_review_status?: string;
+  google_review_requested_at?: string | null;
+  google_review_marked_at?: string | null;
+  google_review_note?: string;
   tax: number;
   total: number;
   payment_method: string;
@@ -1414,6 +1430,10 @@ function mapPosSale(sale: ApiPosSale): PosSale {
     payments: sale.payments ?? [],
     tax: sale.tax,
     total: sale.total,
+    googleReviewStatus: sale.google_review_status ?? "none",
+    googleReviewRequestedAt: sale.google_review_requested_at ?? null,
+    googleReviewMarkedAt: sale.google_review_marked_at ?? null,
+    googleReviewNote: sale.google_review_note ?? "",
     paymentMethod: sale.payment_method,
     status: sale.status ?? "completed",
     saleDate: sale.sale_date,
@@ -2483,6 +2503,380 @@ export async function resyncChannel(
 ): Promise<{ published: number; failed: number }> {
   return apiRequest<{ published: number; failed: number }>(
     `/channels/${channel}/resync`,
+    { method: "POST" },
+  );
+}
+
+/* ---------------------------- Marketing hub ---------------------------- */
+
+interface ApiMarketingConnection {
+  id: number;
+  shop_id: string;
+  channel: string;
+  provider: string;
+  status: string;
+  account_ref: string;
+  phone_number: string;
+  config: Record<string, unknown>;
+  connected: boolean;
+  last_tested_at?: string | null;
+  last_error?: string | null;
+}
+
+function mapMarketingConnection(row: ApiMarketingConnection): MarketingConnection {
+  return MarketingConnectionSchema.parse({
+    id: row.id,
+    shopId: row.shop_id,
+    channel: row.channel,
+    provider: row.provider ?? "",
+    status: row.status ?? "disconnected",
+    accountRef: row.account_ref ?? "",
+    phoneNumber: row.phone_number ?? "",
+    config: row.config ?? {},
+    connected: row.connected ?? row.status === "connected",
+    lastTestedAt: row.last_tested_at ?? null,
+    lastError: row.last_error ?? null,
+  });
+}
+
+export interface MarketingConnectionInput {
+  provider?: string;
+  accountRef?: string;
+  phoneNumber?: string;
+  config: Record<string, string>;
+  status?: "connected" | "disconnected";
+}
+
+export async function fetchMarketingConnections(
+  shopId: string,
+): Promise<MarketingConnection[]> {
+  const rows = await apiRequest<ApiMarketingConnection[]>(
+    `/marketing/connections?shop_id=${encodeURIComponent(shopId)}`,
+  );
+  return rows.map(mapMarketingConnection);
+}
+
+export async function saveMarketingConnection(
+  shopId: string,
+  channel: string,
+  input: MarketingConnectionInput,
+): Promise<MarketingConnection> {
+  const row = await apiRequest<ApiMarketingConnection>(
+    `/marketing/connections/${channel}?shop_id=${encodeURIComponent(shopId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        provider: input.provider ?? "",
+        account_ref: input.accountRef ?? "",
+        phone_number: input.phoneNumber ?? "",
+        config: input.config,
+        status: input.status ?? "connected",
+      }),
+    },
+  );
+  return mapMarketingConnection(row);
+}
+
+export async function deleteMarketingConnection(
+  shopId: string,
+  channel: string,
+): Promise<void> {
+  await apiRequest(
+    `/marketing/connections/${channel}?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function testMarketingConnection(
+  shopId: string,
+  channel: string,
+  to: string,
+  message = "ShopKid test message",
+): Promise<{ ok: boolean; providerMessageId?: string | null; error?: string | null }> {
+  const row = await apiRequest<{
+    ok: boolean;
+    provider_message_id?: string | null;
+    error?: string | null;
+  }>(
+    `/marketing/connections/${channel}/test?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "POST", body: JSON.stringify({ to, message }) },
+  );
+  return {
+    ok: row.ok,
+    providerMessageId: row.provider_message_id ?? null,
+    error: row.error ?? null,
+  };
+}
+
+interface ApiMarketingSetting {
+  shop_id: string;
+  google_review_link: string;
+  google_message_template: string;
+  google_default_channel: string;
+  rebuy_recurrence_days: number;
+  rebuy_first_lead_days: number;
+  rebuy_second_lead_days: number;
+  rebuy_default_channel: string;
+  rebuy_message_template: string;
+}
+
+function mapMarketingSetting(row: ApiMarketingSetting): MarketingSetting {
+  return MarketingSettingSchema.parse({
+    shopId: row.shop_id,
+    googleReviewLink: row.google_review_link ?? "",
+    googleMessageTemplate: row.google_message_template ?? "",
+    googleDefaultChannel: row.google_default_channel ?? "whatsapp",
+    rebuyRecurrenceDays: row.rebuy_recurrence_days ?? 365,
+    rebuyFirstLeadDays: row.rebuy_first_lead_days ?? 25,
+    rebuySecondLeadDays: row.rebuy_second_lead_days ?? 14,
+    rebuyDefaultChannel: row.rebuy_default_channel ?? "whatsapp",
+    rebuyMessageTemplate: row.rebuy_message_template ?? "",
+  });
+}
+
+export interface MarketingSettingInput {
+  googleReviewLink?: string;
+  googleMessageTemplate?: string;
+  googleDefaultChannel?: "whatsapp" | "sms";
+  rebuyRecurrenceDays?: number;
+  rebuyFirstLeadDays?: number;
+  rebuySecondLeadDays?: number;
+  rebuyDefaultChannel?: "whatsapp" | "sms";
+  rebuyMessageTemplate?: string;
+}
+
+export async function fetchMarketingSettings(
+  shopId: string,
+): Promise<MarketingSetting> {
+  const row = await apiRequest<ApiMarketingSetting>(
+    `/marketing/settings?shop_id=${encodeURIComponent(shopId)}`,
+  );
+  return mapMarketingSetting(row);
+}
+
+export async function saveMarketingSettings(
+  shopId: string,
+  input: MarketingSettingInput,
+): Promise<MarketingSetting> {
+  const body: Record<string, unknown> = {};
+  if (input.googleReviewLink !== undefined) body.google_review_link = input.googleReviewLink;
+  if (input.googleMessageTemplate !== undefined) body.google_message_template = input.googleMessageTemplate;
+  if (input.googleDefaultChannel !== undefined) body.google_default_channel = input.googleDefaultChannel;
+  if (input.rebuyRecurrenceDays !== undefined) body.rebuy_recurrence_days = input.rebuyRecurrenceDays;
+  if (input.rebuyFirstLeadDays !== undefined) body.rebuy_first_lead_days = input.rebuyFirstLeadDays;
+  if (input.rebuySecondLeadDays !== undefined) body.rebuy_second_lead_days = input.rebuySecondLeadDays;
+  if (input.rebuyDefaultChannel !== undefined) body.rebuy_default_channel = input.rebuyDefaultChannel;
+  if (input.rebuyMessageTemplate !== undefined) body.rebuy_message_template = input.rebuyMessageTemplate;
+  const row = await apiRequest<ApiMarketingSetting>(
+    `/marketing/settings?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "PUT", body: JSON.stringify(body) },
+  );
+  return mapMarketingSetting(row);
+}
+
+interface ApiGoogleReview {
+  sale_id: number;
+  reference: string;
+  customer_id?: number | null;
+  customer_name: string;
+  customer_phone: string;
+  sale_date?: string | null;
+  total: number;
+  status: string;
+  requested_at?: string | null;
+  marked_at?: string | null;
+  note: string;
+}
+
+function mapGoogleReview(row: ApiGoogleReview): GoogleReview {
+  return GoogleReviewSchema.parse({
+    saleId: row.sale_id,
+    reference: row.reference,
+    customerId: row.customer_id ?? null,
+    customerName: row.customer_name ?? "",
+    customerPhone: row.customer_phone ?? "",
+    saleDate: row.sale_date ?? null,
+    total: row.total ?? 0,
+    status: row.status ?? "pending",
+    requestedAt: row.requested_at ?? null,
+    markedAt: row.marked_at ?? null,
+    note: row.note ?? "",
+  });
+}
+
+export async function fetchGoogleReviews(
+  shopId: string,
+  status = "",
+  q = "",
+): Promise<GoogleReview[]> {
+  const params = new URLSearchParams({ shop_id: shopId });
+  if (status.trim()) params.set("status", status.trim());
+  if (q.trim()) params.set("q", q.trim());
+  const rows = await apiRequest<ApiGoogleReview[]>(
+    `/google-reviews?${params.toString()}`,
+  );
+  return rows.map(mapGoogleReview);
+}
+
+export async function updateGoogleReview(
+  shopId: string,
+  saleId: number,
+  status: "pending" | "requested" | "done" | "skipped",
+  note?: string,
+): Promise<GoogleReview> {
+  const row = await apiRequest<ApiGoogleReview>(
+    `/google-reviews/${saleId}?shop_id=${encodeURIComponent(shopId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ status, note }),
+    },
+  );
+  return mapGoogleReview(row);
+}
+
+export interface GoogleReviewSendInput {
+  channel?: "whatsapp" | "sms";
+  message?: string;
+  saleIds?: number[];
+}
+
+export async function sendGoogleReviewRequests(
+  shopId: string,
+  input: GoogleReviewSendInput = {},
+): Promise<GoogleReviewSendResult> {
+  const data = await apiRequest<{
+    sent: number;
+    failed: number;
+    skipped: number;
+    details?: {
+      sale_id: number;
+      customer_name: string;
+      status: string;
+      error?: string | null;
+    }[];
+  }>(`/google-reviews/send?shop_id=${encodeURIComponent(shopId)}`, {
+    method: "POST",
+    body: JSON.stringify({
+      channel: input.channel,
+      message: input.message,
+      sale_ids: input.saleIds ?? [],
+    }),
+  });
+  return GoogleReviewSendResultSchema.parse({
+    sent: data.sent,
+    failed: data.failed,
+    skipped: data.skipped,
+    details: (data.details ?? []).map((detail) => ({
+      saleId: detail.sale_id,
+      customerName: detail.customer_name ?? "",
+      status: detail.status,
+      error: detail.error ?? null,
+    })),
+  });
+}
+
+interface ApiRebuyPrediction {
+  customer_id: number;
+  customer_name: string;
+  phone: string;
+  product_id?: number | null;
+  product_key: string;
+  product_name: string;
+  last_purchase_date: string;
+  predicted_date: string;
+  first_due_date: string;
+  second_due_date: string;
+  first_sent_at?: string | null;
+  second_sent_at?: string | null;
+  first_scheduled_for?: string | null;
+  second_scheduled_for?: string | null;
+  status: string;
+  days_until: number;
+}
+
+export async function fetchRebuyPredictions(
+  shopId: string,
+  windowDays = 120,
+  q = "",
+): Promise<RebuyPrediction[]> {
+  const params = new URLSearchParams({
+    shop_id: shopId,
+    window_days: String(windowDays),
+  });
+  if (q.trim()) params.set("q", q.trim());
+  const rows = await apiRequest<ApiRebuyPrediction[]>(
+    `/rebuy/predictions?${params.toString()}`,
+  );
+  return rows.map((row) =>
+    RebuyPredictionSchema.parse({
+      customerId: row.customer_id,
+      customerName: row.customer_name ?? "",
+      phone: row.phone ?? "",
+      productId: row.product_id ?? null,
+      productKey: row.product_key,
+      productName: row.product_name ?? "",
+      lastPurchaseDate: row.last_purchase_date,
+      predictedDate: row.predicted_date,
+      firstDueDate: row.first_due_date,
+      secondDueDate: row.second_due_date,
+      firstSentAt: row.first_sent_at ?? null,
+      secondSentAt: row.second_sent_at ?? null,
+      firstScheduledFor: row.first_scheduled_for ?? null,
+      secondScheduledFor: row.second_scheduled_for ?? null,
+      status: row.status ?? "upcoming",
+      daysUntil: row.days_until ?? 0,
+    }),
+  );
+}
+
+export interface RebuyReminderInput {
+  customerId: number;
+  productKey: string;
+  predictedDate: string;
+  stage: "first" | "second";
+  channel?: "whatsapp" | "sms";
+  message?: string;
+  scheduledFor?: string | null;
+}
+
+export async function sendRebuyReminder(
+  shopId: string,
+  input: RebuyReminderInput,
+): Promise<RebuyReminderResult> {
+  const row = await apiRequest<{
+    id?: number | null;
+    ok: boolean;
+    status: string;
+    provider_message_id?: string | null;
+    error?: string | null;
+    simulated?: boolean;
+  }>(`/rebuy/reminders?shop_id=${encodeURIComponent(shopId)}`, {
+    method: "POST",
+    body: JSON.stringify({
+      customer_id: input.customerId,
+      product_key: input.productKey,
+      predicted_date: input.predictedDate,
+      stage: input.stage,
+      channel: input.channel,
+      message: input.message,
+      scheduled_for: input.scheduledFor ?? null,
+    }),
+  });
+  return RebuyReminderResultSchema.parse({
+    id: row.id ?? null,
+    ok: row.ok,
+    status: row.status,
+    providerMessageId: row.provider_message_id ?? null,
+    error: row.error ?? null,
+    simulated: row.simulated ?? false,
+  });
+}
+
+export async function runMarketingDue(
+  shopId: string,
+): Promise<{ campaigns: number; reminders: number }> {
+  return apiRequest<{ campaigns: number; reminders: number }>(
+    `/marketing/run-due?shop_id=${encodeURIComponent(shopId)}`,
     { method: "POST" },
   );
 }

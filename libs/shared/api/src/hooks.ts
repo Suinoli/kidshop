@@ -19,6 +19,12 @@ import type {
   PayoutInfo,
   PosSale,
   TagDiscount,
+  MarketingConnection,
+  MarketingSetting,
+  GoogleReview,
+  GoogleReviewSendResult,
+  RebuyPrediction,
+  RebuyReminderResult,
   SellerLocation,
   SellerMe,
   SellerProfile,
@@ -71,9 +77,25 @@ import {
   fetchTagDiscounts,
   saveTagDiscount,
   deleteTagDiscount,
+  fetchMarketingConnections,
+  saveMarketingConnection,
+  deleteMarketingConnection,
+  testMarketingConnection,
+  fetchMarketingSettings,
+  saveMarketingSettings,
+  fetchGoogleReviews,
+  updateGoogleReview,
+  sendGoogleReviewRequests,
+  fetchRebuyPredictions,
+  sendRebuyReminder,
+  runMarketingDue,
   type PatchManagedProductInput,
   type BulkTagInput,
   type SaveTagDiscountInput,
+  type MarketingConnectionInput,
+  type MarketingSettingInput,
+  type GoogleReviewSendInput,
+  type RebuyReminderInput,
   fetchInventoryStock,
   fetchLowStock,
   fetchProductSummary,
@@ -158,6 +180,13 @@ export const queryKeys = {
     ["inventory-stock", locationId] as const,
   inventoryLedger: (locationId: number | null, variantId?: number) =>
     ["inventory-ledger", locationId, variantId ?? null] as const,
+  marketingConnections: (shopId: string) =>
+    ["marketing-connections", shopId] as const,
+  marketingSettings: (shopId: string) => ["marketing-settings", shopId] as const,
+  googleReviews: (shopId: string, status = "", q = "") =>
+    ["google-reviews", shopId, status, q] as const,
+  rebuyPredictions: (shopId: string, windowDays = 120, q = "") =>
+    ["rebuy-predictions", shopId, windowDays, q] as const,
   lowStock: (locationId: number | null) => ["low-stock", locationId] as const,
   posSales: (
     shopId: string,
@@ -553,6 +582,174 @@ export function useCreateTag(): UseMutationResult<
     mutationFn: ({ shopId, name }) => createTag(shopId, name),
     onSuccess: (tag) =>
       queryClient.invalidateQueries({ queryKey: queryKeys.tags(tag.shopId) }),
+  });
+}
+
+/* --------------------------- Marketing hub hooks --------------------------- */
+
+export function useMarketingConnections(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.marketingConnections(shopId),
+    queryFn: () => fetchMarketingConnections(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useSaveMarketingConnection(): UseMutationResult<
+  MarketingConnection,
+  Error,
+  { shopId: string; channel: string; input: MarketingConnectionInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, channel, input }) =>
+      saveMarketingConnection(shopId, channel, input),
+    onSuccess: (_conn, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.marketingConnections(variables.shopId),
+      });
+    },
+  });
+}
+
+export function useDeleteMarketingConnection(): UseMutationResult<
+  void,
+  Error,
+  { shopId: string; channel: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, channel }) => deleteMarketingConnection(shopId, channel),
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.marketingConnections(variables.shopId),
+      });
+    },
+  });
+}
+
+export function useTestMarketingConnection(): UseMutationResult<
+  { ok: boolean; providerMessageId?: string | null; error?: string | null },
+  Error,
+  { shopId: string; channel: string; to: string; message?: string }
+> {
+  return useMutation({
+    mutationFn: ({ shopId, channel, to, message }) =>
+      testMarketingConnection(shopId, channel, to, message),
+  });
+}
+
+export function useMarketingSettings(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.marketingSettings(shopId),
+    queryFn: () => fetchMarketingSettings(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useSaveMarketingSettings(): UseMutationResult<
+  MarketingSetting,
+  Error,
+  { shopId: string; input: MarketingSettingInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, input }) => saveMarketingSettings(shopId, input),
+    onSuccess: (setting) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.marketingSettings(setting.shopId),
+      });
+    },
+  });
+}
+
+export function useGoogleReviews(shopId: string, status = "", q = "") {
+  return useQuery({
+    queryKey: queryKeys.googleReviews(shopId, status, q),
+    queryFn: () => fetchGoogleReviews(shopId, status, q),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useUpdateGoogleReview(): UseMutationResult<
+  GoogleReview,
+  Error,
+  {
+    shopId: string;
+    saleId: number;
+    status: "pending" | "requested" | "done" | "skipped";
+    note?: string;
+  }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, saleId, status, note }) =>
+      updateGoogleReview(shopId, saleId, status, note),
+    onSuccess: (_review, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["google-reviews", variables.shopId],
+      });
+      queryClient.invalidateQueries({ queryKey: ["pos-sales", variables.shopId] });
+    },
+  });
+}
+
+export function useSendGoogleReviews(): UseMutationResult<
+  GoogleReviewSendResult,
+  Error,
+  { shopId: string; input?: GoogleReviewSendInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, input }) => sendGoogleReviewRequests(shopId, input),
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["google-reviews", variables.shopId],
+      });
+      queryClient.invalidateQueries({ queryKey: ["pos-sales", variables.shopId] });
+    },
+  });
+}
+
+export function useRebuyPredictions(shopId: string, windowDays = 120, q = "") {
+  return useQuery({
+    queryKey: queryKeys.rebuyPredictions(shopId, windowDays, q),
+    queryFn: () => fetchRebuyPredictions(shopId, windowDays, q),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useSendRebuyReminder(): UseMutationResult<
+  RebuyReminderResult,
+  Error,
+  { shopId: string; input: RebuyReminderInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, input }) => sendRebuyReminder(shopId, input),
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["rebuy-predictions", variables.shopId],
+      });
+    },
+  });
+}
+
+export function useRunMarketingDue(): UseMutationResult<
+  { campaigns: number; reminders: number },
+  Error,
+  { shopId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId }) => runMarketingDue(shopId),
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["rebuy-predictions", variables.shopId],
+      });
+      queryClient.invalidateQueries({ queryKey: ["google-reviews", variables.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["campaigns", variables.shopId] });
+    },
   });
 }
 

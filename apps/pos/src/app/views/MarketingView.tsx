@@ -25,6 +25,9 @@ import type {
 } from "@shopkid/schemas";
 import { DataTable } from "@shopkid/ui";
 import type { ColumnDef } from "@tanstack/react-table";
+import { ConnectionsPanel } from "./marketing/ConnectionsPanel";
+import { GoogleMarketingTab } from "./marketing/GoogleMarketingTab";
+import { RebuyRadarTab } from "./marketing/RebuyRadarTab";
 
 const STAGES = ["new", "contacted", "qualified", "converted", "lost"];
 const SOURCE_FALLBACKS = ["walk-in", "instagram", "whatsapp", "referral", "website", "ad-campaign"];
@@ -247,8 +250,10 @@ const EMPTY_CAMPAIGN: CampaignDraft = {
   status: "draft",
 };
 
+type MarketingTab = "sms" | "google" | "rebuy" | "segments";
+
 export function MarketingView({ shopId }: { shopId: string }) {
-  const [tab, setTab] = useState<"segments" | "campaigns">("segments");
+  const [tab, setTab] = useState<MarketingTab>("sms");
   const [message, setMessage] = useState<{
     kind: "success" | "error";
     text: string;
@@ -632,21 +637,35 @@ export function MarketingView({ shopId }: { shopId: string }) {
     <div className="leads-view">
       <div className="panel">
         <div className="panel-head">
-          <h2>Marketing · segments &amp; campaigns</h2>
+          <h2>Marketing</h2>
           <div className="marketing-tabs">
+            <button
+              className={`btn tiny ${tab === "sms" ? "primary" : ""}`}
+              type="button"
+              onClick={() => setTab("sms")}
+            >
+              SMS &amp; WhatsApp
+            </button>
+            <button
+              className={`btn tiny ${tab === "google" ? "primary" : ""}`}
+              type="button"
+              onClick={() => setTab("google")}
+            >
+              Google Marketing
+            </button>
+            <button
+              className={`btn tiny ${tab === "rebuy" ? "primary" : ""}`}
+              type="button"
+              onClick={() => setTab("rebuy")}
+            >
+              Rebuy Radar
+            </button>
             <button
               className={`btn tiny ${tab === "segments" ? "primary" : ""}`}
               type="button"
               onClick={() => setTab("segments")}
             >
               Segments ({segmentOptions.length})
-            </button>
-            <button
-              className={`btn tiny ${tab === "campaigns" ? "primary" : ""}`}
-              type="button"
-              onClick={() => setTab("campaigns")}
-            >
-              Campaigns ({campaigns?.length ?? 0})
             </button>
           </div>
         </div>
@@ -673,26 +692,33 @@ export function MarketingView({ shopId }: { shopId: string }) {
           />
         )}
 
-        {tab === "campaigns" && (
-          <DataTable
-            columns={campaignColumns}
-            data={campaigns ?? []}
-            isLoading={campaignsLoading}
-            loadingText="Loading campaigns…"
-            emptyText="No campaigns yet. Create one to target a segment."
-            config={{
-              showSerialNumber: true,
-              enableFiltering: false,
-              enableSorting: true,
-              enableColumnVisibility: true,
-            }}
-            renderToolbar={() => (
+        {tab === "sms" && (
+          <>
+            <ConnectionsPanel shopId={shopId} />
+            <div className="marketing-section-title">
+              <h3>Promotional campaigns · WhatsApp &amp; SMS</h3>
               <button className="btn tiny primary" type="button" onClick={openCampaignCreate}>
                 + New campaign
               </button>
-            )}
-          />
+            </div>
+            <DataTable
+              columns={campaignColumns}
+              data={campaigns ?? []}
+              isLoading={campaignsLoading}
+              loadingText="Loading campaigns…"
+              emptyText="No campaigns yet. Connect a channel above and create your first campaign."
+              config={{
+                showSerialNumber: true,
+                enableFiltering: false,
+                enableSorting: true,
+                enableColumnVisibility: true,
+              }}
+            />
+          </>
         )}
+
+        {tab === "google" && <GoogleMarketingTab shopId={shopId} />}
+        {tab === "rebuy" && <RebuyRadarTab shopId={shopId} />}
       </div>
 
       {/* Segment modal */}
