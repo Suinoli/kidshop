@@ -80,7 +80,7 @@ const SAMPLE_ROW = [
   "524",
   "5",
   "12",
-  "1",
+  "0",
   "300",
   "Soft cotton tee",
   "SKU-TSHIRT-4Y",
@@ -101,6 +101,56 @@ function downloadSample() {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+function InlineMrpCell({
+  product,
+  shopId,
+  onError,
+}: {
+  product: ManagedProduct;
+  shopId: string;
+  onError: (message: string) => void;
+}) {
+  const [value, setValue] = useState(String(product.mrp ?? 0));
+  const patchProduct = usePatchManagedProduct();
+
+  useEffect(() => {
+    setValue(String(product.mrp ?? 0));
+  }, [product.mrp]);
+
+  const commit = () => {
+    const parsed = Number(value);
+    if (Number.isNaN(parsed) || parsed < 0) {
+      onError("MRP must be a positive amount");
+      setValue(String(product.mrp ?? 0));
+      return;
+    }
+    if (parsed === Number(product.mrp ?? 0)) return;
+    patchProduct.mutate(
+      { productId: product.id, shopId, patch: { mrp: parsed } },
+      { onError: (error) => onError(error.message) },
+    );
+  };
+
+  return (
+    <span className="inline-tax">
+      <input
+        type="number"
+        min={0}
+        value={value}
+        disabled={patchProduct.isPending}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          if (e.key === "Escape") setValue(String(product.mrp ?? 0));
+        }}
+        title="Edit MRP inline (used as the POS selling price)"
+      />
+      {patchProduct.isPending && <span className="muted tiny">…</span>}
+    </span>
+  );
 }
 
 function InlineTaxCell({
@@ -654,6 +704,7 @@ export function ProductView({ shopId }: { shopId: string }) {
                   <th>Product</th>
                   <th>Category</th>
                   <th className="right">Price</th>
+                  <th className="right">MRP ₹</th>
                   <th>Tax %</th>
                   <th>Variants</th>
                   <th className="right">Stock</th>
@@ -694,6 +745,13 @@ export function ProductView({ shopId }: { shopId: string }) {
                       </td>
                       <td className="muted">{product.category || "—"}</td>
                       <td className="right strong">{formatINR(product.unitPrice)}</td>
+                      <td className="right">
+                        <InlineMrpCell
+                          product={product}
+                          shopId={shopId}
+                          onError={(message) => setBulkMessage(message)}
+                        />
+                      </td>
                       <td>
                         <InlineTaxCell
                           product={product}
@@ -715,7 +773,7 @@ export function ProductView({ shopId }: { shopId: string }) {
                         ) : product.isOnline ? (
                           <span className="badge mint">Online</span>
                         ) : (
-                          <span className="badge">In store</span>
+                          <span className="badge">POS only</span>
                         )}
                       </td>
                       <td>
@@ -728,7 +786,7 @@ export function ProductView({ shopId }: { shopId: string }) {
                 })}
                 {!products.length && (
                   <tr>
-                    <td colSpan={9} className="muted center pad">
+                    <td colSpan={10} className="muted center pad">
                       No products found.
                     </td>
                   </tr>
@@ -1144,6 +1202,10 @@ export function ProductView({ shopId }: { shopId: string }) {
               </label>
             </div>
 
+            <p className="muted tiny">
+              Products are <strong>POS only</strong> by default. Tick "Available online"
+              to publish this product on the storefront.
+            </p>
             <div className="product-toggles">
               <label className="check">
                 <input
@@ -1151,7 +1213,7 @@ export function ProductView({ shopId }: { shopId: string }) {
                   checked={draft.isOnline}
                   onChange={(e) => patchDraft({ isOnline: e.target.checked })}
                 />
-                Show online
+                Available online (storefront)
               </label>
               <label className="check">
                 <input

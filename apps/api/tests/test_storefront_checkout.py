@@ -21,6 +21,7 @@ def _product(db, stock: int = 5) -> Product:
         unit_price=Decimal("100"),
         price_with_tax=Decimal("105"),
         status="active",
+        is_online=True,
     )
     product.variants.append(
         ProductVariant(size="3Y", stock=stock, raw_qty=stock, unit_price=100)

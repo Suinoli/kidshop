@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     seed_demo: bool = True
     # Background loop that dispatches scheduled campaigns / reminder messages.
     scheduler_enabled: bool = True
+    # Credits charged per platform lead purchased from the marketplace.
+    platform_lead_price_credits: int = 10
     cors_origins: str = "http://localhost:4200,http://localhost:4300"
     # Optional regex to allow dynamic origins (e.g. Vercel preview URLs).
     cors_origin_regex: str = ""

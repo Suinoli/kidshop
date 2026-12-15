@@ -6,6 +6,7 @@ from app.db import SessionLocal, engine
 from app.models import Base
 from app.seed import seed_database
 from app.services import import_customers, import_products
+from app.services.import_platform_leads import import_platform_leads
 
 
 def create_tables() -> None:
@@ -36,6 +37,13 @@ def run_import(
     print(json.dumps(report.model_dump(), indent=2, default=str))
 
 
+def import_platform(path: str, dry_run: bool) -> None:
+    content = Path(path).read_text(encoding="utf-8-sig")
+    with SessionLocal() as db:
+        report = import_platform_leads(db, content, Path(path).name, dry_run)
+    print(json.dumps(report.model_dump(), indent=2, default=str))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="ShopKid API maintenance CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -55,6 +63,13 @@ def main() -> None:
             help="Commit every N rows (0 = one transaction). Use ~500 for remote DBs.",
         )
 
+    p = sub.add_parser(
+        "import-platform-leads",
+        help="Import the global platform-lead marketplace catalog from CSV",
+    )
+    p.add_argument("path")
+    p.add_argument("--dry-run", action="store_true")
+
     args = parser.parse_args()
 
     if args.command == "create-tables":
@@ -65,6 +80,8 @@ def main() -> None:
         run_import("products", args.path, args.shop, args.dry_run, args.batch_size)
     elif args.command == "import-customers":
         run_import("customers", args.path, args.shop, args.dry_run, args.batch_size)
+    elif args.command == "import-platform-leads":
+        import_platform(args.path, args.dry_run)
 
 
 if __name__ == "__main__":

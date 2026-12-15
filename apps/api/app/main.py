@@ -18,9 +18,11 @@ from app.routers import (
     google_reviews,
     imports,
     inventory,
+    lead_wallet,
     leads,
     marketing,
     ops,
+    platform_leads,
     pos_returns,
     pos_sales,
     pos_settings,
@@ -108,6 +110,8 @@ app.include_router(tag_discounts.router, prefix=api_prefix)
 app.include_router(marketing.router, prefix=api_prefix)
 app.include_router(google_reviews.router, prefix=api_prefix)
 app.include_router(rebuy.router, prefix=api_prefix)
+app.include_router(platform_leads.router, prefix=api_prefix)
+app.include_router(lead_wallet.router, prefix=api_prefix)
 app.include_router(ops.router, prefix=api_prefix)
 app.include_router(sellers.router, prefix=api_prefix)
 app.include_router(catalog.router, prefix=api_prefix)

@@ -1,8 +1,8 @@
 from decimal import Decimal
 
 from app.models import Employee, Product, ProductVariant
-from app.routers.products import update_product
-from app.schemas import ProductUpdate, VariantInput
+from app.routers.products import create_product, update_product
+from app.schemas import ProductCreate, ProductUpdate, VariantInput
 
 
 def _employee(db) -> Employee:
@@ -75,3 +75,39 @@ def test_update_product_edits_existing_and_adds_variant(db):
     assert variants["5Y"].sku == "NEW-SKU"
     assert float(variants["5Y"].unit_price) == 120.0
     assert variants["6Y"].stock == 2
+
+
+def test_new_product_is_pos_only_by_default(db):
+    employee = _employee(db)
+    created = create_product(
+        ProductCreate(
+            name="POS Only Tee",
+            variants=[VariantInput(size="4Y", stock=2, unit_price=100, mrp=120)],
+        ),
+        db=db,
+        employee=employee,
+    )
+    assert created.is_online is False
+
+
+def test_inline_mrp_update_propagates_to_inheriting_variants(db):
+    employee = _employee(db)
+    product = _product(db)
+    product.mrp = Decimal("100")
+    product.variants[0].mrp = Decimal("100")
+    product.variants.append(
+        ProductVariant(
+            size="6Y", stock=2, raw_qty=2, unit_price=100, mrp=Decimal("200")
+        )
+    )
+    db.commit()
+
+    update_product(product.id, ProductUpdate(mrp=150), db=db, employee=employee)
+
+    db.expire_all()
+    updated = db.get(Product, product.id)
+    assert updated is not None
+    assert float(updated.mrp) == 150.0
+    variant_mrp = {variant.size: float(variant.mrp) for variant in updated.variants}
+    assert variant_mrp["4Y"] == 150.0
+    assert variant_mrp["6Y"] == 200.0
