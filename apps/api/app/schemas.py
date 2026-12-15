@@ -205,6 +205,8 @@ class LeadOut(BaseModel):
     tags: list[str] = []
     assigned_employee_id: int | None = None
     customer_id: int | None = None
+    lead_type: str = "shop"
+    platform_lead_id: int | None = None
     converted_at: datetime | None = None
     last_contacted_at: datetime | None = None
     created_at: datetime | None = None
@@ -267,6 +269,197 @@ class LeadSourceOut(BaseModel):
 class LeadConvertOut(BaseModel):
     lead: LeadOut
     customer: CustomerOut
+
+
+# --- Platform leads (marketplace + credits) ---------------------------------
+
+
+class PlatformLeadFilter(BaseModel):
+    q: str = ""
+    gender: str = ""
+    income_group: str = ""
+    occupation: str = ""
+    occupation_level: str = ""
+    education_level: str = ""
+    ethnicity: str = ""
+    primary_language: str = ""
+    city: str = ""
+    state: str = ""
+    pincode: str = ""
+    geo_tier: str = ""
+    marital_status: str = ""
+    age_band: str = ""
+    min_age: int | None = None
+    max_age: int | None = None
+    has_kids: bool | None = None
+    purchase_frequency: str = ""
+    preferred_channel: str = ""
+    preferred_payment: str = ""
+    source_kind: str = ""
+    min_spend: float | None = None
+    max_spend: float | None = None
+    min_order_count: int | None = None
+    min_lead_score: int | None = None
+    min_quality_score: int | None = None
+    tag: str = ""
+    # Multi-select facet filters: {"languages": ["hindi"], "interests": ["fashion"]}
+    facets: dict[str, list[str]] = {}
+
+
+class PlatformLeadFacetValueOut(BaseModel):
+    value: str
+    label: str = ""
+    count: int = 0
+
+
+class PlatformLeadFacetsOut(BaseModel):
+    total_active: int = 0
+    fields: dict[str, list[PlatformLeadFacetValueOut]] = {}
+    facets: dict[str, list[PlatformLeadFacetValueOut]] = {}
+
+
+class PlatformLeadCardOut(BaseModel):
+    id: int
+    external_ref: str = ""
+    display_name: str = ""
+    gender: str = "unknown"
+    age_years: int | None = None
+    age_band: str = ""
+    income_group: str = ""
+    occupation: str = ""
+    occupation_level: str = ""
+    education_level: str = ""
+    ethnicity: str = ""
+    primary_language: str = ""
+    city: str = ""
+    state: str = ""
+    pincode: str = ""
+    geo_tier: str = ""
+    marital_status: str = ""
+    has_kids: bool = False
+    kids_count: int = 0
+    household_size: int | None = None
+    purchase_total_spend: float = 0
+    purchase_order_count: int = 0
+    purchase_avg_order_value: float = 0
+    last_purchase_at: date | None = None
+    purchase_frequency: str = ""
+    preferred_channel: str = ""
+    preferred_payment: str = ""
+    lead_score: int = 50
+    quality_score: int = 50
+    source_kind: str = ""
+    source_name: str = ""
+    tags: list[str] = []
+    facets: dict[str, list[str]] = {}
+    phone_hint: str = ""
+    email_hint: str = ""
+    phone_verified: bool = False
+    email_verified: bool = False
+    whatsapp_verified: bool = False
+    consent_status: str = ""
+    consent_channels: dict = {}
+    purchased: bool = False
+
+
+class PlatformLeadPageOut(BaseModel):
+    items: list[PlatformLeadCardOut] = []
+    total: int = 0
+    limit: int = 50
+    offset: int = 0
+    credits_per_lead: int = 10
+
+
+class PlatformLeadQuoteIn(BaseModel):
+    filters: PlatformLeadFilter = PlatformLeadFilter()
+    lead_ids: list[int] = []
+    max_leads: int | None = Field(default=None, ge=1, le=5000)
+
+
+class PlatformLeadQuoteOut(BaseModel):
+    total_matching: int = 0
+    already_owned: int = 0
+    purchasable: int = 0
+    credits_per_lead: int = 10
+    credits_total: int = 0
+    wallet_balance: int = 0
+
+
+class PlatformLeadPurchaseIn(BaseModel):
+    filters: PlatformLeadFilter | None = None
+    lead_ids: list[int] = []
+    max_leads: int | None = Field(default=None, ge=1, le=5000)
+
+
+class PlatformLeadPurchaseOut(BaseModel):
+    order_id: int
+    purchased: int
+    skipped_owned: int = 0
+    skipped_ineligible: int = 0
+    credits_per_lead: int = 10
+    credits_spent: int = 0
+    balance_after: int = 0
+    platform_lead_ids: list[int] = []
+    shop_lead_ids: list[int] = []
+
+
+class PurchasedLeadOut(BaseModel):
+    purchase_id: int
+    platform_lead_id: int
+    shop_lead_id: int | None = None
+    name: str = ""
+    phone: str | None = None
+    email: str | None = None
+    whatsapp: str | None = None
+    gender: str = ""
+    age_years: int | None = None
+    age_band: str = ""
+    income_group: str = ""
+    occupation: str = ""
+    education_level: str = ""
+    primary_language: str = ""
+    city: str = ""
+    state: str = ""
+    pincode: str = ""
+    purchase_total_spend: float = 0
+    purchase_order_count: int = 0
+    lead_score: int = 50
+    source_kind: str = ""
+    source_name: str = ""
+    consent_channels: dict = {}
+    credits_spent: int = 0
+    status: str = "active"
+    purchased_at: datetime | None = None
+
+
+class PurchasedLeadPageOut(BaseModel):
+    items: list[PurchasedLeadOut] = []
+    total: int = 0
+    limit: int = 50
+    offset: int = 0
+
+
+class LeadWalletOut(BaseModel):
+    shop_id: str
+    balance: int = 0
+    updated_at: datetime | None = None
+
+
+class LeadCreditLedgerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    delta: int
+    reason: str
+    balance_after: int
+    ref_type: str = ""
+    ref_id: str = ""
+    note: str = ""
+    created_at: datetime | None = None
+
+
+class LeadWalletTopupIn(BaseModel):
+    credits: int = Field(ge=1, le=100000)
+    note: str = Field(default="", max_length=255)
 
 
 # --- Segments ---------------------------------------------------------------
@@ -1062,6 +1255,9 @@ class ProductCreate(BaseModel):
     mrp: float | None = None
     price_with_tax: float = 0
     tax_percent: float = 0
+    # POS-only by default; sellers explicitly opt into online selling.
+    is_online: bool = False
+    is_not_for_sale: bool = False
     brand: Annotated[str, StringConstraints(max_length=120)] = ""
     color: Annotated[str, StringConstraints(max_length=64)] = ""
     age_range: Annotated[str, StringConstraints(max_length=32)] = ""

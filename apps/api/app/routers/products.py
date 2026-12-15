@@ -321,8 +321,18 @@ def update_product(
     updates = payload.model_dump(
         exclude_unset=True, exclude={"images", "variants", "tags"}
     )
+    old_mrp = product.mrp
     for key, value in updates.items():
         setattr(product, key, value)
+
+    # When only the product-level MRP is edited (inline edit), carry the change
+    # to variants that were inheriting the old MRP, while preserving variants
+    # with their own distinct MRP.
+    if "mrp" in updates and payload.variants is None and product.mrp is not None:
+        for variant in product.variants:
+            if variant.mrp is None or variant.mrp == old_mrp:
+                variant.mrp = product.mrp
+
     if payload.tags is not None:
         product.tags = resolve_tags(db, product.shop_id, payload.tags)
     if payload.images is not None:

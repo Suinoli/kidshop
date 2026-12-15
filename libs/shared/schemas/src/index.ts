@@ -236,6 +236,8 @@ export const LeadSchema = z.object({
   tags: z.array(z.string()).default([]),
   assignedEmployeeId: z.string().nullable().optional(),
   customerId: z.string().nullable().optional(),
+  leadType: z.enum(["shop", "platform"]).default("shop"),
+  platformLeadId: z.number().int().nullable().optional(),
   convertedAt: z.string().nullable().optional(),
   createdAt: z.string(),
 });
@@ -256,6 +258,158 @@ export const LeadSourceSchema = z.object({
   count: z.number().int().nonnegative(),
 });
 export type LeadSource = z.infer<typeof LeadSourceSchema>;
+
+/* ------------------------------------------------------------------ */
+/* Platform lead marketplace                                           */
+/* ------------------------------------------------------------------ */
+
+export const PlatformLeadFacetValueSchema = z.object({
+  value: z.string(),
+  label: z.string().default(""),
+  count: z.number().int().nonnegative().default(0),
+});
+export type PlatformLeadFacetValue = z.infer<typeof PlatformLeadFacetValueSchema>;
+
+export const PlatformLeadFacetsSchema = z.object({
+  totalActive: z.number().int().nonnegative().default(0),
+  fields: z.record(z.array(PlatformLeadFacetValueSchema)).default({}),
+  facets: z.record(z.array(PlatformLeadFacetValueSchema)).default({}),
+});
+export type PlatformLeadFacets = z.infer<typeof PlatformLeadFacetsSchema>;
+
+export const PlatformLeadCardSchema = z.object({
+  id: z.number().int(),
+  externalRef: z.string().default(""),
+  displayName: z.string().default(""),
+  gender: z.string().default("unknown"),
+  ageYears: z.number().int().nullable().optional(),
+  ageBand: z.string().default(""),
+  incomeGroup: z.string().default(""),
+  occupation: z.string().default(""),
+  occupationLevel: z.string().default(""),
+  educationLevel: z.string().default(""),
+  ethnicity: z.string().default(""),
+  primaryLanguage: z.string().default(""),
+  city: z.string().default(""),
+  state: z.string().default(""),
+  pincode: z.string().default(""),
+  geoTier: z.string().default(""),
+  maritalStatus: z.string().default(""),
+  hasKids: z.boolean().default(false),
+  kidsCount: z.number().int().default(0),
+  householdSize: z.number().int().nullable().optional(),
+  purchaseTotalSpend: z.number().default(0),
+  purchaseOrderCount: z.number().int().default(0),
+  purchaseAvgOrderValue: z.number().default(0),
+  lastPurchaseAt: z.string().nullable().optional(),
+  purchaseFrequency: z.string().default(""),
+  preferredChannel: z.string().default(""),
+  preferredPayment: z.string().default(""),
+  leadScore: z.number().int().default(50),
+  qualityScore: z.number().int().default(50),
+  sourceKind: z.string().default(""),
+  sourceName: z.string().default(""),
+  tags: z.array(z.string()).default([]),
+  facets: z.record(z.array(z.string())).default({}),
+  phoneHint: z.string().default(""),
+  emailHint: z.string().default(""),
+  phoneVerified: z.boolean().default(false),
+  emailVerified: z.boolean().default(false),
+  whatsappVerified: z.boolean().default(false),
+  consentStatus: z.string().default(""),
+  consentChannels: z.record(z.boolean()).default({}),
+  purchased: z.boolean().default(false),
+});
+export type PlatformLeadCard = z.infer<typeof PlatformLeadCardSchema>;
+
+export const PlatformLeadPageSchema = z.object({
+  items: z.array(PlatformLeadCardSchema).default([]),
+  total: z.number().int().nonnegative().default(0),
+  limit: z.number().int().positive().default(50),
+  offset: z.number().int().nonnegative().default(0),
+  creditsPerLead: z.number().int().nonnegative().default(10),
+});
+export type PlatformLeadPage = z.infer<typeof PlatformLeadPageSchema>;
+
+export const PlatformLeadQuoteSchema = z.object({
+  totalMatching: z.number().int().nonnegative().default(0),
+  alreadyOwned: z.number().int().nonnegative().default(0),
+  purchasable: z.number().int().nonnegative().default(0),
+  creditsPerLead: z.number().int().nonnegative().default(10),
+  creditsTotal: z.number().int().nonnegative().default(0),
+  walletBalance: z.number().int().default(0),
+});
+export type PlatformLeadQuote = z.infer<typeof PlatformLeadQuoteSchema>;
+
+export const PlatformLeadPurchaseSchema = z.object({
+  orderId: z.number().int(),
+  purchased: z.number().int().nonnegative().default(0),
+  skippedOwned: z.number().int().nonnegative().default(0),
+  skippedIneligible: z.number().int().nonnegative().default(0),
+  creditsPerLead: z.number().int().nonnegative().default(10),
+  creditsSpent: z.number().int().nonnegative().default(0),
+  balanceAfter: z.number().int().default(0),
+  platformLeadIds: z.array(z.number().int()).default([]),
+  shopLeadIds: z.array(z.number().int()).default([]),
+});
+export type PlatformLeadPurchase = z.infer<typeof PlatformLeadPurchaseSchema>;
+
+export const PurchasedLeadSchema = z.object({
+  purchaseId: z.number().int(),
+  platformLeadId: z.number().int(),
+  shopLeadId: z.number().int().nullable().optional(),
+  name: z.string().default(""),
+  phone: z.string().nullable().optional(),
+  email: z.string().nullable().optional(),
+  whatsapp: z.string().nullable().optional(),
+  gender: z.string().default(""),
+  ageYears: z.number().int().nullable().optional(),
+  ageBand: z.string().default(""),
+  incomeGroup: z.string().default(""),
+  occupation: z.string().default(""),
+  educationLevel: z.string().default(""),
+  primaryLanguage: z.string().default(""),
+  city: z.string().default(""),
+  state: z.string().default(""),
+  pincode: z.string().default(""),
+  purchaseTotalSpend: z.number().default(0),
+  purchaseOrderCount: z.number().int().default(0),
+  leadScore: z.number().int().default(0),
+  sourceKind: z.string().default(""),
+  sourceName: z.string().default(""),
+  consentChannels: z.record(z.boolean()).default({}),
+  creditsSpent: z.number().int().default(0),
+  status: z.string().default("active"),
+  purchasedAt: z.string().nullable().optional(),
+});
+export type PurchasedLead = z.infer<typeof PurchasedLeadSchema>;
+
+export const PurchasedLeadPageSchema = z.object({
+  items: z.array(PurchasedLeadSchema).default([]),
+  total: z.number().int().nonnegative().default(0),
+  limit: z.number().int().positive().default(50),
+  offset: z.number().int().nonnegative().default(0),
+});
+export type PurchasedLeadPage = z.infer<typeof PurchasedLeadPageSchema>;
+
+export const LeadWalletSchema = z.object({
+  shopId: z.string(),
+  balance: z.number().int().default(0),
+  updatedAt: z.string().nullable().optional(),
+});
+export type LeadWallet = z.infer<typeof LeadWalletSchema>;
+
+export const LeadCreditLedgerSchema = z.object({
+  id: z.number().int(),
+  delta: z.number().int(),
+  reason: z.string().default(""),
+  balanceAfter: z.number().int().default(0),
+  refType: z.string().default(""),
+  refId: z.string().default(""),
+  note: z.string().default(""),
+  createdAt: z.string().nullable().optional(),
+});
+export type LeadCreditLedger = z.infer<typeof LeadCreditLedgerSchema>;
 
 /* ------------------------------------------------------------------ */
 /* Segments & marketing campaigns                                      */

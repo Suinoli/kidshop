@@ -11,6 +11,9 @@ import {
 import type { Lead, LeadStage } from "@shopkid/schemas";
 import { DataTable } from "@shopkid/ui";
 import type { ColumnDef } from "@tanstack/react-table";
+import { LeadMarketplaceTab } from "./leads/LeadMarketplaceTab";
+import { LeadWalletTab } from "./leads/LeadWalletTab";
+import { PurchasedLeadsTab } from "./leads/PurchasedLeadsTab";
 
 const STAGES: LeadStage[] = ["new", "contacted", "qualified", "converted", "lost"];
 const COMMON_SOURCES = [
@@ -68,7 +71,7 @@ function draftFromLead(lead: Lead): LeadDraft {
   };
 }
 
-export function LeadsView({ shopId }: { shopId: string }) {
+export function MyLeadsTab({ shopId }: { shopId: string }) {
   const PAGE_SIZE = 25;
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
@@ -211,7 +214,12 @@ export function LeadsView({ shopId }: { shopId: string }) {
         header: "Lead",
         cell: (info) => (
           <div>
-            <p className="strong">{info.getValue<string>()}</p>
+            <p className="strong">
+              {info.getValue<string>()}{" "}
+              {info.row.original.leadType === "platform" && (
+                <span className="badge">Platform</span>
+              )}
+            </p>
             <p className="muted tiny">
               {[info.row.original.phone, info.row.original.email]
                 .filter(Boolean)
@@ -557,6 +565,57 @@ export function LeadsView({ shopId }: { shopId: string }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+type LeadsTab = "mine" | "marketplace" | "purchased" | "wallet";
+
+export function LeadsView({ shopId }: { shopId: string }) {
+  const [tab, setTab] = useState<LeadsTab>("mine");
+
+  return (
+    <div className="leads-view">
+      <div className="panel">
+        <div className="panel-head">
+          <h2>Leads</h2>
+          <div className="marketing-tabs">
+            <button
+              className={`btn tiny ${tab === "mine" ? "primary" : ""}`}
+              type="button"
+              onClick={() => setTab("mine")}
+            >
+              My Leads
+            </button>
+            <button
+              className={`btn tiny ${tab === "marketplace" ? "primary" : ""}`}
+              type="button"
+              onClick={() => setTab("marketplace")}
+            >
+              Lead Marketplace
+            </button>
+            <button
+              className={`btn tiny ${tab === "purchased" ? "primary" : ""}`}
+              type="button"
+              onClick={() => setTab("purchased")}
+            >
+              Purchased Leads
+            </button>
+            <button
+              className={`btn tiny ${tab === "wallet" ? "primary" : ""}`}
+              type="button"
+              onClick={() => setTab("wallet")}
+            >
+              Credits &amp; Wallet
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {tab === "mine" && <MyLeadsTab shopId={shopId} />}
+      {tab === "marketplace" && <LeadMarketplaceTab shopId={shopId} />}
+      {tab === "purchased" && <PurchasedLeadsTab shopId={shopId} />}
+      {tab === "wallet" && <LeadWalletTab shopId={shopId} />}
     </div>
   );
 }

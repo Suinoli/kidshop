@@ -14,6 +14,13 @@ import type {
   Lead,
   LeadSummary,
   LeadSource,
+  PlatformLeadFacets,
+  PlatformLeadPage,
+  PlatformLeadQuote,
+  PlatformLeadPurchase,
+  PurchasedLeadPage,
+  LeadWallet,
+  LeadCreditLedger,
   LoginInput,
   ManagedProduct,
   PayoutInfo,
@@ -47,6 +54,15 @@ import {
   createLead,
   updateLead,
   convertLead,
+  fetchPlatformLeadFacets,
+  fetchPlatformLeads,
+  quotePlatformLeads,
+  purchasePlatformLeads,
+  fetchPurchasedLeads,
+  importPlatformLeadsFile,
+  fetchLeadWallet,
+  fetchLeadWalletLedger,
+  topupLeadWallet,
   fetchSegments,
   createSegment,
   updateSegment,
@@ -130,6 +146,8 @@ import {
   type CustomerInput,
   type CustomerUpdateInput,
   type LeadInput,
+  type PlatformLeadFilters,
+  type PlatformLeadPurchaseRequest,
   type SegmentInput,
   type CampaignInput,
   type ImportReport,
@@ -167,6 +185,13 @@ export const queryKeys = {
   ) => ["leads", shopId, q, page, pageSize, stage, source] as const,
   leadSummary: (shopId: string) => ["leads-summary", shopId] as const,
   leadSources: (shopId: string) => ["leads-sources", shopId] as const,
+  platformLeadFacets: (shopId: string) => ["platform-lead-facets", shopId] as const,
+  platformLeads: (shopId: string, filters: unknown, offset = 0) =>
+    ["platform-leads", shopId, filters, offset] as const,
+  purchasedLeads: (shopId: string, page = 1, pageSize = 25) =>
+    ["purchased-leads", shopId, page, pageSize] as const,
+  leadWallet: (shopId: string) => ["lead-wallet", shopId] as const,
+  leadWalletLedger: (shopId: string) => ["lead-wallet-ledger", shopId] as const,
   segments: (shopId: string) => ["segments", shopId] as const,
   campaigns: (shopId: string, status = "") => ["campaigns", shopId, status] as const,
   campaignRecipients: (campaignId: string) =>
@@ -391,6 +416,55 @@ export function useLeadSources(shopId: string) {
   return useQuery({
     queryKey: queryKeys.leadSources(shopId),
     queryFn: () => fetchLeadSources(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function usePlatformLeadFacets(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.platformLeadFacets(shopId),
+    queryFn: () => fetchPlatformLeadFacets(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function usePlatformLeads(
+  shopId: string,
+  filters: PlatformLeadFilters = {},
+  limit = 25,
+  offset = 0,
+) {
+  return useQuery({
+    queryKey: queryKeys.platformLeads(shopId, filters, offset),
+    queryFn: () => fetchPlatformLeads(shopId, filters, { limit, offset }),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function usePurchasedLeads(shopId: string, page = 1, pageSize = 25) {
+  return useQuery({
+    queryKey: queryKeys.purchasedLeads(shopId, page, pageSize),
+    queryFn: () =>
+      fetchPurchasedLeads(shopId, {
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
+      }),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useLeadWallet(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.leadWallet(shopId),
+    queryFn: () => fetchLeadWallet(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useLeadWalletLedger(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.leadWalletLedger(shopId),
+    queryFn: () => fetchLeadWalletLedger(shopId),
     enabled: Boolean(shopId),
   });
 }
@@ -898,6 +972,74 @@ export function useConvertLead(): UseMutationResult<
         queryKey: ["customers-summary", result.customer.shopId],
       });
       queryClient.invalidateQueries({ queryKey: ["customer-tags", result.customer.shopId] });
+    },
+  });
+}
+
+function invalidatePlatformLeadQueries(
+  queryClient: ReturnType<typeof useQueryClient>,
+  shopId: string,
+) {
+  queryClient.invalidateQueries({ queryKey: ["platform-leads", shopId] });
+  queryClient.invalidateQueries({ queryKey: ["platform-lead-facets", shopId] });
+  queryClient.invalidateQueries({ queryKey: ["purchased-leads", shopId] });
+  queryClient.invalidateQueries({ queryKey: ["lead-wallet", shopId] });
+  queryClient.invalidateQueries({ queryKey: ["lead-wallet-ledger", shopId] });
+  invalidateLeadQueries(queryClient, shopId);
+}
+
+export function useQuotePlatformLeads(): UseMutationResult<
+  PlatformLeadQuote,
+  Error,
+  { shopId: string } & PlatformLeadPurchaseRequest
+> {
+  return useMutation({
+    mutationFn: ({ shopId, ...request }) => quotePlatformLeads(shopId, request),
+  });
+}
+
+export function usePurchasePlatformLeads(): UseMutationResult<
+  PlatformLeadPurchase,
+  Error,
+  { shopId: string } & PlatformLeadPurchaseRequest
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, ...request }) => purchasePlatformLeads(shopId, request),
+    onSuccess: (_result, variables) =>
+      invalidatePlatformLeadQueries(queryClient, variables.shopId),
+  });
+}
+
+export function useImportPlatformLeads(): UseMutationResult<
+  ImportReport,
+  Error,
+  { file: File; dryRun?: boolean }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ file, dryRun }) => importPlatformLeadsFile(file, dryRun),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["platform-leads"] });
+      queryClient.invalidateQueries({ queryKey: ["platform-lead-facets"] });
+      queryClient.invalidateQueries({ queryKey: ["purchased-leads"] });
+    },
+  });
+}
+
+export function useTopupLeadWallet(): UseMutationResult<
+  LeadWallet,
+  Error,
+  { shopId: string; credits: number; note?: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, credits, note }) =>
+      topupLeadWallet(shopId, credits, note),
+    onSuccess: (wallet) => {
+      queryClient.invalidateQueries({ queryKey: ["lead-wallet", wallet.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["lead-wallet-ledger", wallet.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["lead-wallet"] });
     },
   });
 }
