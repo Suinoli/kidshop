@@ -8,6 +8,8 @@ import {
   ManagedProductSchema,
   PosSaleSchema,
   ProductSchema,
+  TagDiscountSchema,
+  BulkTagResultSchema,
   LedgerEntrySchema,
   LeadSchema,
   LeadSummarySchema,
@@ -36,6 +38,8 @@ import {
   type ManagedProduct,
   type PosSale,
   type Product,
+  type TagDiscount,
+  type BulkTagResult,
   type BusinessType,
   type FulfillmentOption,
   type LedgerEntry,
@@ -208,6 +212,17 @@ interface ApiPosSale {
   discount: number;
   discount_type: string;
   discount_value: number;
+  tag_discount?: number;
+  tag_discounts?: {
+    tag_id?: number | null;
+    tag_name: string;
+    rule_type: string;
+    qty: number;
+    percent?: number;
+    min_qty?: number;
+    free_qty?: number;
+    discount: number;
+  }[];
   payments: { method: string; amount: number }[];
   tax: number;
   total: number;
@@ -308,6 +323,7 @@ function mapProduct(product: ApiProduct): Product {
       barcode: v.barcode,
       mrp: v.mrp && v.mrp > 0 ? v.mrp : productMrp,
     })),
+    tags: (product.tags ?? []).map((tag) => tag.name),
     emoji: EMOJI_BY_CATEGORY[category] ?? "👕",
   });
 }
@@ -575,6 +591,145 @@ export async function importProductsFile(
     method: "POST",
     body: form,
   });
+}
+
+export interface PatchManagedProductInput {
+  name?: string;
+  category?: string;
+  description?: string;
+  unitPrice?: number;
+  mrp?: number;
+  priceWithTax?: number;
+  taxPercent?: number;
+  isOnline?: boolean;
+  isNotForSale?: boolean;
+  status?: string;
+  tags?: string[];
+}
+
+/** Lightweight partial PATCH used for inline edits (e.g. tax %). */
+export async function patchManagedProduct(
+  productId: number,
+  patch: PatchManagedProductInput,
+): Promise<ManagedProduct> {
+  const body: Record<string, unknown> = {};
+  if (patch.name !== undefined) body.name = patch.name;
+  if (patch.category !== undefined) body.category = patch.category;
+  if (patch.description !== undefined) body.description = patch.description;
+  if (patch.unitPrice !== undefined) body.unit_price = patch.unitPrice;
+  if (patch.mrp !== undefined) body.mrp = patch.mrp;
+  if (patch.priceWithTax !== undefined) body.price_with_tax = patch.priceWithTax;
+  if (patch.taxPercent !== undefined) body.tax_percent = patch.taxPercent;
+  if (patch.isOnline !== undefined) body.is_online = patch.isOnline;
+  if (patch.isNotForSale !== undefined) body.is_not_for_sale = patch.isNotForSale;
+  if (patch.status !== undefined) body.status = patch.status;
+  if (patch.tags !== undefined) body.tags = patch.tags;
+  const product = await apiRequest<ApiProduct>(`/products/${productId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+  return mapManagedProduct(product);
+}
+
+export interface BulkTagInput {
+  tag: string;
+  productIds?: number[];
+  applyToAll?: boolean;
+  q?: string;
+  remove?: boolean;
+}
+
+export async function bulkTagProducts(
+  shopId: string,
+  input: BulkTagInput,
+): Promise<BulkTagResult> {
+  const result = await apiRequest<{ tag: string; updated: number; total: number }>(
+    `/products/bulk-tag?shop_id=${encodeURIComponent(shopId)}`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        tag: input.tag,
+        product_ids: input.productIds ?? [],
+        apply_to_all: input.applyToAll ?? false,
+        q: input.q ?? "",
+        remove: input.remove ?? false,
+      }),
+    },
+  );
+  return BulkTagResultSchema.parse(result);
+}
+
+/* ---------------------- Tag discounts (auto offers) ---------------------- */
+
+interface ApiTagDiscount {
+  id: number;
+  shop_id: string;
+  tag_id: number;
+  tag_name: string;
+  name: string;
+  rule_type: string;
+  tiers: { min_qty?: number; minQty?: number; percent?: number }[];
+  status: string;
+}
+
+function mapTagDiscount(row: ApiTagDiscount): TagDiscount {
+  return TagDiscountSchema.parse({
+    id: row.id,
+    shopId: row.shop_id,
+    tagId: row.tag_id,
+    tagName: row.tag_name ?? "",
+    name: row.name ?? "",
+    ruleType: row.rule_type === "bogo" ? "bogo" : "tiered",
+    tiers: (row.tiers ?? []).map((tier) => ({
+      minQty: Number(tier.min_qty ?? tier.minQty ?? 1),
+      percent: Number(tier.percent ?? 0),
+    })),
+    status: row.status === "inactive" ? "inactive" : "active",
+  });
+}
+
+export interface SaveTagDiscountInput {
+  tagId?: number;
+  tagName?: string;
+  name?: string;
+  ruleType: "bogo" | "tiered";
+  tiers: { minQty: number; percent: number }[];
+  status?: "active" | "inactive";
+}
+
+export async function fetchTagDiscounts(shopId: string): Promise<TagDiscount[]> {
+  const rows = await apiRequest<ApiTagDiscount[]>(
+    `/tag-discounts?shop_id=${encodeURIComponent(shopId)}`,
+  );
+  return rows.map(mapTagDiscount);
+}
+
+export async function saveTagDiscount(
+  shopId: string,
+  input: SaveTagDiscountInput,
+): Promise<TagDiscount> {
+  const row = await apiRequest<ApiTagDiscount>(
+    `/tag-discounts?shop_id=${encodeURIComponent(shopId)}`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        tag_id: input.tagId,
+        tag_name: input.tagName,
+        name: input.name ?? "",
+        rule_type: input.ruleType,
+        tiers: input.tiers.map((tier) => ({
+          min_qty: tier.minQty,
+          percent: tier.percent,
+        })),
+        status: input.status ?? "active",
+      }),
+    },
+  );
+  return mapTagDiscount(row);
+}
+
+export async function deleteTagDiscount(ruleId: number): Promise<void> {
+  await apiRequest(`/tag-discounts/${ruleId}`, { method: "DELETE" });
 }
 
 export async function fetchCustomers(
@@ -1245,6 +1400,16 @@ function mapPosSale(sale: ApiPosSale): PosSale {
     subtotal: sale.subtotal,
     discount: sale.discount,
     discountType: sale.discount_type === "percentage" ? "percentage" : "fixed",
+    tagDiscount: sale.tag_discount ?? 0,
+    tagDiscounts: (sale.tag_discounts ?? []).map((offer) => ({
+      tagName: offer.tag_name,
+      ruleType: offer.rule_type === "bogo" ? "bogo" : "tiered",
+      qty: offer.qty,
+      percent: offer.percent,
+      minQty: offer.min_qty,
+      freeQty: offer.free_qty,
+      discount: offer.discount,
+    })),
     discountValue: sale.discount_value,
     payments: sale.payments ?? [],
     tax: sale.tax,

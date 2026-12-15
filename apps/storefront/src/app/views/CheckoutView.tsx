@@ -205,7 +205,7 @@ export function CheckoutView() {
               <div className="sf-checkout-totals">
                 <span>Subtotal {formatINR(group.subtotal)}</span>
                 {group.discount > 0 && (
-                  <span>Discount − {formatINR(group.discount)}</span>
+                  <span>Offers &amp; discount − {formatINR(group.discount)}</span>
                 )}
                 <span>Delivery {formatINR(group.deliveryFee)}</span>
                 <span>Tax {formatINR(group.tax)}</span>
@@ -254,7 +254,11 @@ export function CheckoutView() {
           </div>
           {(quote?.discount ?? 0) > 0 && (
             <div>
-              <span className="sf-muted">Discount ({quote?.promotionCode})</span>
+              <span className="sf-muted">
+                {quote?.promotionCode
+                  ? `Discount (${quote.promotionCode})`
+                  : "Tag offers"}
+              </span>
               <span>− {formatINR(quote?.discount ?? 0)}</span>
             </div>
           )}

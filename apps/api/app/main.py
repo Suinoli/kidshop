@@ -27,6 +27,7 @@ from app.routers import (
     shops,
     staff,
     storefront,
+    tag_discounts,
 )
 from app.schema_sync import ensure_schema
 from app.seed import seed_database
@@ -77,6 +78,7 @@ app.include_router(storefront.router, prefix=api_prefix)
 app.include_router(promotions.router, prefix=api_prefix)
 app.include_router(catalog_meta.categories_router, prefix=api_prefix)
 app.include_router(catalog_meta.tags_router, prefix=api_prefix)
+app.include_router(tag_discounts.router, prefix=api_prefix)
 app.include_router(ops.router, prefix=api_prefix)
 app.include_router(sellers.router, prefix=api_prefix)
 app.include_router(catalog.router, prefix=api_prefix)

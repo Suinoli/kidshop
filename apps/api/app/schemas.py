@@ -541,6 +541,8 @@ class PosSaleOut(BaseModel):
     discount: float
     discount_type: str = "fixed"
     discount_value: float = 0
+    tag_discount: float = 0
+    tag_discounts: list[dict] = []
     payments: list[dict] = []
     tax: float
     total: float
@@ -985,6 +987,53 @@ class TagRecordOut(BaseModel):
     id: int
     shop_id: str
     name: str
+
+
+class TagDiscountIn(BaseModel):
+    """Create or replace the auto-applied discount for a tag."""
+
+    # Provide either tag_id (preferred) or tag_name (created if missing).
+    tag_id: int | None = None
+    tag_name: (
+        Annotated[
+            str, StringConstraints(min_length=1, max_length=60, strip_whitespace=True)
+        ]
+        | None
+    ) = None
+    name: Annotated[str, StringConstraints(max_length=120)] = ""
+    rule_type: Literal["bogo", "tiered"] = "tiered"
+    tiers: list[dict] = []
+    status: Literal["active", "inactive"] = "active"
+
+
+class TagDiscountOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    shop_id: str
+    tag_id: int
+    tag_name: str = ""
+    name: str = ""
+    rule_type: str = "tiered"
+    tiers: list[dict] = []
+    status: str = "active"
+
+
+class BulkTagIn(BaseModel):
+    """Attach/detach a tag from a set of products (or all matching products)."""
+
+    tag: Annotated[
+        str, StringConstraints(min_length=1, max_length=60, strip_whitespace=True)
+    ]
+    product_ids: list[int] = []
+    apply_to_all: bool = False
+    q: Annotated[str, StringConstraints(max_length=120)] = ""
+    remove: bool = False
+
+
+class BulkTagOut(BaseModel):
+    tag: str
+    updated: int
+    total: int
 
 
 class ChannelListingIn(BaseModel):

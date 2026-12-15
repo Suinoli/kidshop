@@ -13,6 +13,8 @@ from app.models import (
     Tag,
 )
 from app.schemas import (
+    BulkTagIn,
+    BulkTagOut,
     ProductCreate,
     ProductOut,
     ProductPage,
@@ -68,7 +70,11 @@ def list_products(
     stmt = (
         select(Product)
         .where(*conditions)
-        .options(selectinload(Product.variants), selectinload(Product.images))
+        .options(
+            selectinload(Product.variants),
+            selectinload(Product.images),
+            selectinload(Product.tags),
+        )
         .order_by(Product.name)
         .limit(limit)
         .offset(offset)
@@ -126,7 +132,11 @@ def cross_store_products(
             Product.shop_id != exclude_shop_id,
             Product.is_not_for_sale.is_(False),
         )
-        .options(selectinload(Product.variants), selectinload(Product.images))
+        .options(
+            selectinload(Product.variants),
+            selectinload(Product.images),
+            selectinload(Product.tags),
+        )
         .order_by(Product.name)
         .limit(limit)
     )
@@ -151,7 +161,11 @@ def get_product_by_barcode(
             Product.is_not_for_sale.is_(False),
             ProductVariant.barcode == barcode,
         )
-        .options(selectinload(Product.variants), selectinload(Product.images))
+        .options(
+            selectinload(Product.variants),
+            selectinload(Product.images),
+            selectinload(Product.tags),
+        )
         .limit(1)
     )
     if product is None:
@@ -159,12 +173,64 @@ def get_product_by_barcode(
     return product
 
 
+@router.post("/bulk-tag", response_model=BulkTagOut)
+def bulk_tag_products(
+    payload: BulkTagIn,
+    db: Session = Depends(get_db),
+    employee=Depends(require_permission("products.manage")),
+):
+    """Attach (or detach) a tag to many products in one call.
+
+    ``apply_to_all`` targets every product in the shop matching the optional
+    ``q`` filter, which is how a seller puts the whole catalogue on one tag.
+    """
+    shop_id = employee.shop_id
+    tag = resolve_tags(db, shop_id, [payload.tag])[0]
+
+    stmt = (
+        select(Product)
+        .where(Product.shop_id == shop_id, Product.is_not_for_sale.is_(False))
+        .options(selectinload(Product.tags))
+    )
+    if payload.apply_to_all:
+        if payload.q:
+            stmt = stmt.where(
+                or_(
+                    Product.name.ilike(f"%{payload.q}%"),
+                    Product.category.ilike(f"%{payload.q}%"),
+                )
+            )
+    else:
+        if not payload.product_ids:
+            raise HTTPException(status_code=400, detail="Select at least one product")
+        stmt = stmt.where(Product.id.in_(payload.product_ids))
+
+    products = list(db.scalars(stmt))
+    updated = 0
+    for product in products:
+        has_tag = any(existing.id == tag.id for existing in product.tags)
+        if payload.remove:
+            if has_tag:
+                product.tags = [t for t in product.tags if t.id != tag.id]
+                updated += 1
+        elif not has_tag:
+            product.tags.append(tag)
+            updated += 1
+
+    db.commit()
+    return BulkTagOut(tag=tag.name, updated=updated, total=len(products))
+
+
 @router.get("/{product_id}", response_model=ProductOut)
 def get_product(product_id: int, db: Session = Depends(get_db)):
     product = db.get(
         Product,
         product_id,
-        options=[selectinload(Product.variants), selectinload(Product.images)],
+        options=[
+            selectinload(Product.variants),
+            selectinload(Product.images),
+            selectinload(Product.tags),
+        ],
     )
     if product is None:
         raise HTTPException(status_code=404, detail="Product not found")

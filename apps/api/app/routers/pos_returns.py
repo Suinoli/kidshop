@@ -149,7 +149,11 @@ def create_return(
             db.add(
                 PosSaleLine(
                     sale_id=exchange_sale.id,
-                    **{k: v for k, v in line.items() if k != "tax_percent"},
+                    **{
+                        k: v
+                        for k, v in line.items()
+                        if k not in ("tax_percent", "tags")
+                    },
                 )
             )
 

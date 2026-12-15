@@ -58,10 +58,20 @@ def _default_sql(column: Column, dialect_name: str) -> str | None:
         if literal is not None:
             return literal
 
+    type_name = column.type.__class__.__name__.lower()
+    if "json" in type_name:
+        # JSON columns need a valid JSON literal, not an empty string.
+        arg = getattr(default, "arg", None)
+        if callable(arg):
+            try:
+                arg = arg()
+            except Exception:  # pragma: no cover - defensive
+                arg = None
+        return "'{}'" if isinstance(arg, dict) else "'[]'"
+
     if not column.nullable:
         # Non-nullable column without an explicit default: pick a benign,
         # type-appropriate value so the ALTER succeeds on populated tables.
-        type_name = column.type.__class__.__name__.lower()
         if any(
             key in type_name for key in ("int", "numeric", "float", "decimal", "real")
         ):

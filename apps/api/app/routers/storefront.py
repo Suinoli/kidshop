@@ -28,6 +28,7 @@ from app.models import (
     StoreOrderEvent,
     StoreOrderLine,
     StoreSellerOrder,
+    TagDiscount,
 )
 from app.schemas_storefront import (
     StoreCartGroupOut,
@@ -57,6 +58,7 @@ from app.schemas_storefront import (
 )
 from app.services import inventory as inv
 from app.services.inventory import default_location_id
+from app.services.tag_discounts import compute_tag_discounts
 
 MONEY = Decimal("0.01")
 DELIVERY_FEE = Decimal("49.00")
@@ -488,6 +490,7 @@ def _quote_groups(db: Session, payload: StoreCheckoutIn):
             .where(Product.id == item.product_id)
             .options(
                 selectinload(Product.variants),
+                selectinload(Product.tags),
                 joinedload(Product.shop),
             )
         )
@@ -534,6 +537,7 @@ def _quote_groups(db: Session, payload: StoreCheckoutIn):
                 "line_total": line_total,
                 "available": available,
                 "conflict": available < item.qty,
+                "tags": [tag.name for tag in product.tags],
             }
         )
 
@@ -558,41 +562,66 @@ def _quote_groups(db: Session, payload: StoreCheckoutIn):
             }
         )
 
-    grand_subtotal = sum((group["subtotal"] for group in groups), Decimal("0"))
+    # Auto-applied tag offers (no code required) per shop — applied first.
+    rules_by_shop: dict[str, list] = {}
+    for group in groups:
+        shop_id = group["shop"].id
+        if shop_id not in rules_by_shop:
+            rules_by_shop[shop_id] = list(
+                db.scalars(
+                    select(TagDiscount)
+                    .where(
+                        TagDiscount.shop_id == shop_id,
+                        TagDiscount.status == "active",
+                    )
+                    .options(selectinload(TagDiscount.tag))
+                )
+            )
+        tag_discount, tag_offers = compute_tag_discounts(
+            group["lines"], rules_by_shop[shop_id]
+        )
+        tag_discount = min(tag_discount, group["subtotal"])
+        group["tag_discount"] = tag_discount
+        group["tag_offers"] = tag_offers
+        group["net_subtotal"] = (group["subtotal"] - tag_discount).quantize(MONEY)
+
+    grand_subtotal = sum((group["net_subtotal"] for group in groups), Decimal("0"))
     promo = _resolve_promotion(db, payload.promo_code, grand_subtotal)
-    discount_total = Decimal("0")
-    group_discounts: dict[int, Decimal] = {}
+    group_promo: dict[int, Decimal] = {}
     if promo is not None:
         eligible = [
             group
             for group in groups
             if promo.shop_id is None or group["shop"].id == promo.shop_id
         ]
-        eligible_subtotal = sum((group["subtotal"] for group in eligible), Decimal("0"))
+        eligible_subtotal = sum(
+            (group["net_subtotal"] for group in eligible), Decimal("0")
+        )
         if promo.discount_type == "percentage":
-            discount_total = (
+            promo_total = (
                 eligible_subtotal * min(Decimal(promo.value), Decimal("100")) / 100
             ).quantize(MONEY)
         else:
-            discount_total = min(Decimal(promo.value), eligible_subtotal).quantize(
-                MONEY
-            )
-        remaining = discount_total
+            promo_total = min(Decimal(promo.value), eligible_subtotal).quantize(MONEY)
+        remaining = promo_total
         for index, group in enumerate(eligible):
             if index == len(eligible) - 1:
                 share = remaining
             elif eligible_subtotal:
                 share = (
-                    discount_total * group["subtotal"] / eligible_subtotal
+                    promo_total * group["net_subtotal"] / eligible_subtotal
                 ).quantize(MONEY)
             else:
                 share = Decimal("0")
-            share = min(share, group["subtotal"])
+            share = min(share, group["net_subtotal"])
             remaining -= share
-            group_discounts[id(group)] = share
+            group_promo[id(group)] = share
 
+    discount_total = Decimal("0")
     for group in groups:
-        discount = group_discounts.get(id(group), Decimal("0"))
+        promo_share = group_promo.get(id(group), Decimal("0"))
+        discount = (group["tag_discount"] + promo_share).quantize(MONEY)
+        discount_total += discount
         tax = ((group["subtotal"] - discount) * TAX_RATE).quantize(MONEY)
         total = (group["subtotal"] - discount + group["delivery_fee"] + tax).quantize(
             MONEY
@@ -601,7 +630,7 @@ def _quote_groups(db: Session, payload: StoreCheckoutIn):
         group["tax"] = tax
         group["total"] = total
 
-    return groups, conflicts, promo, discount_total
+    return groups, conflicts, promo, discount_total.quantize(MONEY)
 
 
 def _quote_out(

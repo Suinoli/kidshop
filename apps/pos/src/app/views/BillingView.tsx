@@ -8,16 +8,26 @@ import {
   useProducts,
   useShops,
   useStaff,
+  useTagDiscounts,
 } from "@shopkid/api";
 import type { PosSale, Product } from "@shopkid/schemas";
 import {
   cartTotals,
+  computeTagDiscounts,
   formatINR,
   formatINRExact,
   lineNetTotal,
   useAuthStore,
   useCartStore,
 } from "@shopkid/state";
+import type { AppliedTagOffer } from "@shopkid/state";
+
+function offerLabel(offer: AppliedTagOffer): string {
+  if (offer.ruleType === "bogo") {
+    return `Buy 1 get 1 free (${offer.tagName})`;
+  }
+  return `Buy ${offer.minQty ?? 1}+ get ${offer.percent ?? 0}% off (${offer.tagName})`;
+}
 import { buildInvoiceText, emailUrl, smsUrl, whatsappUrl } from "../lib/invoice";
 
 function ProductCard({ product }: { product: Product }) {
@@ -120,6 +130,7 @@ export function BillingView({ shopId }: { shopId: string }) {
   const { data: staff } = useStaff(shopId, true);
   const { data: posSettings } = usePosSettings(shopId);
   const taxInclusive = posSettings?.taxInclusive ?? true;
+  const { data: tagRules } = useTagDiscounts(shopId);
   const [salesEmployeeId, setSalesEmployeeId] = useState(
     sessionEmployee?.id ?? "",
   );
@@ -130,7 +141,14 @@ export function BillingView({ shopId }: { shopId: string }) {
     }
   }, [salesEmployeeId, sessionEmployee]);
 
-  const totals = cartTotals(lines, discount, discountType, taxInclusive);
+  const tagOffers = computeTagDiscounts(lines, tagRules ?? []);
+  const totals = cartTotals(
+    lines,
+    discount,
+    discountType,
+    taxInclusive,
+    tagOffers.total,
+  );
   const isSplit = payMethod === "Split";
   const splitTotal = Object.values(splitPayments).reduce(
     (sum, value) => sum + (Number(value) || 0),
@@ -559,6 +577,18 @@ export function BillingView({ shopId }: { shopId: string }) {
             <div className="row">
               <span>Item discounts</span>
               <span>− {formatINRExact(totals.lineDiscount)}</span>
+            </div>
+          )}
+          {totals.tagDiscount > 0 && (
+            <div className="row">
+              <span>
+                Tag offers
+                <span className="muted tiny">
+                  {" "}
+                  · {tagOffers.offers.map(offerLabel).join(", ")}
+                </span>
+              </span>
+              <span>− {formatINRExact(totals.tagDiscount)}</span>
             </div>
           )}
           <div className="row">

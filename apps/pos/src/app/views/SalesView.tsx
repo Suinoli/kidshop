@@ -618,6 +618,17 @@ export function SalesView({ shopId }: { shopId: string }) {
                         <span>Subtotal</span>
                         <span>{formatINRExact(sale.subtotal)}</span>
                       </div>
+                      {sale.tagDiscount > 0 && (
+                        <div>
+                          <span>
+                            Tag offers
+                            {sale.tagDiscounts.length > 0
+                              ? ` (${sale.tagDiscounts.map((offer) => offer.tagName).join(", ")})`
+                              : ""}
+                          </span>
+                          <span>− {formatINRExact(sale.tagDiscount)}</span>
+                        </div>
+                      )}
                       {sale.discount > 0 && (
                         <div>
                           <span>{discountLabel}</span>

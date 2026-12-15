@@ -39,9 +39,50 @@ export const ProductSchema = z.object({
   stock: z.number().int().nonnegative(),
   sizes: z.array(z.string()).min(1),
   variants: z.array(ProductVariantSchema).default([]),
+  tags: z.array(z.string()).default([]),
   emoji: z.string().default("👕"),
 });
 export type Product = z.infer<typeof ProductSchema>;
+
+/* ------------------------------------------------------------------ */
+/* Auto-applied tag discounts (BOGO / quantity tiers)                  */
+/* ------------------------------------------------------------------ */
+
+export const TagDiscountTierSchema = z.object({
+  minQty: z.number().int().min(1),
+  percent: z.number().min(0).max(100),
+});
+export type TagDiscountTier = z.infer<typeof TagDiscountTierSchema>;
+
+export const TagDiscountSchema = z.object({
+  id: z.number(),
+  shopId: z.string(),
+  tagId: z.number(),
+  tagName: z.string().default(""),
+  name: z.string().default(""),
+  ruleType: z.enum(["bogo", "tiered"]).default("tiered"),
+  tiers: z.array(TagDiscountTierSchema).default([]),
+  status: z.enum(["active", "inactive"]).default("active"),
+});
+export type TagDiscount = z.infer<typeof TagDiscountSchema>;
+
+export const TagOfferSchema = z.object({
+  tagName: z.string(),
+  ruleType: z.enum(["bogo", "tiered"]),
+  qty: z.number().int(),
+  percent: z.number().optional(),
+  minQty: z.number().optional(),
+  freeQty: z.number().optional(),
+  discount: z.number(),
+});
+export type TagOffer = z.infer<typeof TagOfferSchema>;
+
+export const BulkTagResultSchema = z.object({
+  tag: z.string(),
+  updated: z.number().int(),
+  total: z.number().int(),
+});
+export type BulkTagResult = z.infer<typeof BulkTagResultSchema>;
 
 /* ------------------------------------------------------------------ */
 /* Product management (POS → Products tab)                             */
@@ -427,6 +468,8 @@ export const PosSaleSchema = z.object({
   discount: z.number(),
   discountType: z.enum(["fixed", "percentage"]).default("fixed"),
   discountValue: z.number().default(0),
+  tagDiscount: z.number().default(0),
+  tagDiscounts: z.array(TagOfferSchema).default([]),
   payments: z.array(PosSalePaymentSchema).default([]),
   tax: z.number(),
   total: z.number(),

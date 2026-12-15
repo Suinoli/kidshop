@@ -167,6 +167,34 @@ class Tag(Base, TimestampMixin):
     )
 
 
+class TagDiscount(Base, TimestampMixin):
+    """Auto-applied discount rule attached to a product tag.
+
+    ``rule_type`` is either ``bogo`` (buy one get one free — every second
+    unit of a tagged product is free) or ``tiered`` (quantity tiers stored in
+    ``tiers`` as ``[{"min_qty": 1, "percent": 10}, ...]``; the best tier that
+    the total tagged quantity qualifies for applies to all tagged units).
+    """
+
+    __tablename__ = "tag_discounts"
+    __table_args__ = (UniqueConstraint("tag_id", name="uq_tag_discount_tag"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    tag_id: Mapped[int] = mapped_column(
+        ForeignKey("product_tags_meta.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(120), default="")
+    # bogo | tiered
+    rule_type: Mapped[str] = mapped_column(String(16), default="tiered")
+    tiers: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+
+    tag: Mapped[Tag] = relationship()
+
+
 class ProductVariant(Base, TimestampMixin):
     __tablename__ = "product_variants"
     __table_args__ = (
@@ -377,6 +405,9 @@ class PosSale(Base, TimestampMixin):
     discount_value: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=Decimal("0")
     )
+    # Auto-applied tag discount (quantity offers such as BOGO / buy 2 get 30%).
+    tag_discount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    tag_discounts: Mapped[list] = mapped_column(JSON, default=list)
     payments: Mapped[list] = mapped_column(JSON, default=list)
     tax: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
     total: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
