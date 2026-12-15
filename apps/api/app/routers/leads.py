@@ -18,6 +18,11 @@ from app.schemas import (
 )
 from app.services.common import normalize_phone
 from app.services.customer_tags import apply_customer_tags, normalize_tags
+from app.services.lead_merge import (
+    append_note_lines,
+    is_placeholder_name,
+    merge_lead_snapshot,
+)
 
 router = APIRouter(prefix="/leads", tags=["leads"])
 
@@ -135,19 +140,65 @@ def create_lead(
         raise HTTPException(status_code=403, detail="Cannot add leads to another shop")
     _validate_assignee(db, shop_id, payload.assigned_employee_id)
 
+    phone = normalize_phone(payload.phone) or None
+    source = (payload.source or "manual").strip() or "manual"
+    existing = None
+    if phone:
+        existing = db.scalar(
+            select(Lead)
+            .where(
+                Lead.shop_id == shop_id,
+                Lead.lead_type == "shop",
+                Lead.phone == phone,
+            )
+            .order_by(Lead.id.asc())
+        )
+    if existing is not None:
+        # Same phone captured from another source: merge instead of duplicating.
+        merge_lead_snapshot(
+            existing,
+            {
+                "name": payload.name.strip(),
+                "phone": phone or "",
+                "email": str(payload.email) if payload.email else "",
+                "company": _clean(payload.company) or "",
+                "city": _clean(payload.city) or "",
+                "source": source,
+                "stage": payload.stage,
+                "notes": _clean(payload.notes) or "",
+                "tags": normalize_tags(payload.tags),
+            },
+            source=source,
+            default_source="manual",
+        )
+        if existing.assigned_employee_id is None and payload.assigned_employee_id:
+            existing.assigned_employee_id = payload.assigned_employee_id
+        db.commit()
+        db.refresh(existing)
+        return existing
+
     lead = Lead(
         shop_id=shop_id,
-        name=payload.name.strip(),
-        phone=normalize_phone(payload.phone) or None,
-        email=str(payload.email) if payload.email else None,
-        company=_clean(payload.company),
-        city=_clean(payload.city),
-        source=(payload.source or "manual").strip() or "manual",
-        stage=payload.stage,
-        notes=_clean(payload.notes),
+        name="",
+        lead_type="shop",
         assigned_employee_id=payload.assigned_employee_id,
     )
-    _apply_lead_tags(lead, payload.tags)
+    merge_lead_snapshot(
+        lead,
+        {
+            "name": payload.name.strip(),
+            "phone": phone or "",
+            "email": str(payload.email) if payload.email else "",
+            "company": _clean(payload.company) or "",
+            "city": _clean(payload.city) or "",
+            "source": source,
+            "stage": payload.stage,
+            "notes": _clean(payload.notes) or "",
+            "tags": normalize_tags(payload.tags),
+        },
+        source=source,
+        default_source="manual",
+    )
     db.add(lead)
     db.commit()
     db.refresh(lead)
@@ -173,6 +224,15 @@ def update_lead(
         name = payload.name.strip()
         if not name:
             raise HTTPException(status_code=400, detail="Name cannot be empty")
+        previous_name = _clean(lead.name)
+        if (
+            previous_name
+            and previous_name.lower() != name.lower()
+            and not is_placeholder_name(previous_name)
+        ):
+            lead.notes, _ = append_note_lines(
+                lead.notes, [f'[manual] Alias: "{previous_name}"']
+            )
         lead.name = name
 
     if "phone" in provided:

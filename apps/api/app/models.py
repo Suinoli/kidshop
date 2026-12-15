@@ -96,7 +96,8 @@ class Product(Base, TimestampMixin):
     purchase_price: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=Decimal("0")
     )
-    is_online: Mapped[bool] = mapped_column(Boolean, default=True)
+    # POS-only by default; sellers opt products into the storefront explicitly.
+    is_online: Mapped[bool] = mapped_column(Boolean, default=False)
     is_not_for_sale: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(24), default="active")
     legacy_product_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -330,11 +331,262 @@ class Lead(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
 
+    # shop | platform
+    lead_type: Mapped[str] = mapped_column(String(16), default="shop", index=True)
+    platform_lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("platform_leads.id", ondelete="SET NULL"), nullable=True
+    )
+
     @property
     def tags(self) -> list[str]:
         if self.tags_text:
             return [t.strip() for t in self.tags_text.split(",") if t.strip()]
         return []
+
+
+class LeadTaxonomy(Base, TimestampMixin):
+    """Canonical facet values (income groups, occupations, languages, …)."""
+
+    __tablename__ = "lead_taxonomies"
+    __table_args__ = (
+        UniqueConstraint("kind", "slug", name="uq_lead_taxonomy_kind_slug"),
+        Index("ix_lead_taxonomies_kind", "kind"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    slug: Mapped[str] = mapped_column(String(80), nullable=False)
+    label: Mapped[str] = mapped_column(String(160), default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class PlatformLead(Base, TimestampMixin):
+    """Global lead catalog sold to shops via credits. Contact PII is separate."""
+
+    __tablename__ = "platform_leads"
+    __table_args__ = (
+        Index("ix_platform_leads_status", "status"),
+        Index("ix_platform_leads_gender_age", "gender", "age_band"),
+        Index("ix_platform_leads_city", "city"),
+        Index("ix_platform_leads_income", "income_group"),
+        Index("ix_platform_leads_phone_hash", "phone_hash"),
+        Index("ix_platform_leads_email_hash", "email_hash"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    external_ref: Mapped[str] = mapped_column(String(80), default="", index=True)
+    # active | paused | archived | draft
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    first_name: Mapped[str] = mapped_column(String(120), default="")
+    last_name: Mapped[str] = mapped_column(String(120), default="")
+    display_name: Mapped[str] = mapped_column(String(255), default="")
+    gender: Mapped[str] = mapped_column(String(16), default="unknown")
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
+    age_years: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    age_band: Mapped[str] = mapped_column(String(16), default="")
+    income_group: Mapped[str] = mapped_column(String(32), default="")
+    occupation: Mapped[str] = mapped_column(String(64), default="")
+    occupation_level: Mapped[str] = mapped_column(String(32), default="")
+    education_level: Mapped[str] = mapped_column(String(32), default="")
+    ethnicity: Mapped[str] = mapped_column(String(64), default="")
+    primary_language: Mapped[str] = mapped_column(String(32), default="")
+    city: Mapped[str] = mapped_column(String(120), default="")
+    state: Mapped[str] = mapped_column(String(120), default="")
+    pincode: Mapped[str] = mapped_column(String(20), default="")
+    country: Mapped[str] = mapped_column(String(120), default="India")
+    geo_tier: Mapped[str] = mapped_column(String(16), default="")
+    marital_status: Mapped[str] = mapped_column(String(16), default="")
+    has_kids: Mapped[bool] = mapped_column(Boolean, default=False)
+    kids_count: Mapped[int] = mapped_column(Integer, default=0)
+    household_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    purchase_total_spend: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2), default=Decimal("0")
+    )
+    purchase_order_count: Mapped[int] = mapped_column(Integer, default=0)
+    purchase_avg_order_value: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=Decimal("0")
+    )
+    last_purchase_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    purchase_frequency: Mapped[str] = mapped_column(String(16), default="")
+    preferred_channel: Mapped[str] = mapped_column(String(16), default="")
+    preferred_payment: Mapped[str] = mapped_column(String(16), default="")
+    lead_score: Mapped[int] = mapped_column(Integer, default=50)
+    quality_score: Mapped[int] = mapped_column(Integer, default=50)
+    source_kind: Mapped[str] = mapped_column(String(32), default="")
+    source_name: Mapped[str] = mapped_column(String(120), default="")
+    source_ref: Mapped[str] = mapped_column(String(120), default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    attributes: Mapped[dict] = mapped_column(JSON, default=dict)
+    phone_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    email_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    purchased_count: Mapped[int] = mapped_column(Integer, default=0)
+    max_sales: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    contact: Mapped["PlatformLeadContact | None"] = relationship(
+        back_populates="lead", cascade="all, delete-orphan", uselist=False
+    )
+    facet_values: Mapped[list["LeadFacetValue"]] = relationship(
+        back_populates="lead", cascade="all, delete-orphan"
+    )
+
+
+class PlatformLeadContact(Base, TimestampMixin):
+    """Locked contact PII + consent for a platform lead."""
+
+    __tablename__ = "platform_lead_contacts"
+    __table_args__ = (UniqueConstraint("lead_id", name="uq_platform_lead_contact"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    lead_id: Mapped[int] = mapped_column(
+        ForeignKey("platform_leads.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    phone_e164: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    whatsapp: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    whatsapp_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    do_not_call: Mapped[bool] = mapped_column(Boolean, default=False)
+    # opt-in | legitimate-interest | revoked
+    consent_status: Mapped[str] = mapped_column(String(24), default="opt-in")
+    consent_channels: Mapped[dict] = mapped_column(JSON, default=dict)
+    consent_source: Mapped[str] = mapped_column(String(160), default="")
+    consent_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    consent_evidence_ref: Mapped[str] = mapped_column(String(160), default="")
+
+    lead: Mapped[PlatformLead] = relationship(back_populates="contact")
+
+
+class LeadSuppression(Base, TimestampMixin):
+    """Global/shop opt-out list checked before selling or messaging a contact."""
+
+    __tablename__ = "lead_suppressions"
+    __table_args__ = (
+        Index("ix_lead_suppressions_phone", "phone_hash"),
+        Index("ix_lead_suppressions_email", "email_hash"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str | None] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    phone_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    email_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    channel: Mapped[str] = mapped_column(String(16), default="")
+    reason: Mapped[str] = mapped_column(String(32), default="")
+    note: Mapped[str] = mapped_column(String(255), default="")
+
+
+class LeadFacet(Base, TimestampMixin):
+    __tablename__ = "lead_facets"
+    __table_args__ = (UniqueConstraint("key", name="uq_lead_facet_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[str] = mapped_column(String(120), default="")
+    kind: Mapped[str] = mapped_column(String(16), default="multi")
+    options: Mapped[list] = mapped_column(JSON, default=list)
+    filterable: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class LeadFacetValue(Base, TimestampMixin):
+    __tablename__ = "lead_facet_values"
+    __table_args__ = (
+        UniqueConstraint(
+            "lead_id", "facet_key", "value_slug", name="uq_lead_facet_value"
+        ),
+        Index("ix_lead_facet_key_value", "facet_key", "value_slug"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    lead_id: Mapped[int] = mapped_column(
+        ForeignKey("platform_leads.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    facet_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    value_slug: Mapped[str] = mapped_column(String(80), nullable=False)
+    value_label: Mapped[str] = mapped_column(String(160), default="")
+    value_num: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+
+    lead: Mapped[PlatformLead] = relationship(back_populates="facet_values")
+
+
+class LeadWallet(Base, TimestampMixin):
+    __tablename__ = "lead_wallets"
+    __table_args__ = (UniqueConstraint("shop_id", name="uq_lead_wallet_shop"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    balance: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class LeadCreditLedger(Base, TimestampMixin):
+    __tablename__ = "lead_credit_ledgers"
+    __table_args__ = (Index("ix_lead_credit_ledger_shop", "shop_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    delta: Mapped[int] = mapped_column(Integer, default=0)
+    reason: Mapped[str] = mapped_column(String(32), default="topup")
+    balance_after: Mapped[int] = mapped_column(Integer, default=0)
+    ref_type: Mapped[str] = mapped_column(String(32), default="")
+    ref_id: Mapped[str] = mapped_column(String(64), default="")
+    note: Mapped[str] = mapped_column(String(255), default="")
+    created_by_employee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class LeadPurchaseOrder(Base, TimestampMixin):
+    __tablename__ = "lead_purchase_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    filters: Mapped[dict] = mapped_column(JSON, default=dict)
+    lead_count: Mapped[int] = mapped_column(Integer, default=0)
+    credits_total: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="completed")
+    created_by_employee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class LeadPurchase(Base, TimestampMixin):
+    __tablename__ = "lead_purchases"
+    __table_args__ = (
+        UniqueConstraint(
+            "shop_id", "platform_lead_id", name="uq_lead_purchase_shop_lead"
+        ),
+        Index("ix_lead_purchases_shop", "shop_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("lead_purchase_orders.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    platform_lead_id: Mapped[int] = mapped_column(
+        ForeignKey("platform_leads.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    credits_spent: Mapped[int] = mapped_column(Integer, default=0)
+    shop_lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("leads.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    created_by_employee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class MarketingConnection(Base, TimestampMixin):

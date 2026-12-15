@@ -20,6 +20,14 @@ import {
   LeadSchema,
   LeadSummarySchema,
   LeadSourceSchema,
+  PlatformLeadFacetsSchema,
+  PlatformLeadCardSchema,
+  PlatformLeadPageSchema,
+  PlatformLeadQuoteSchema,
+  PlatformLeadPurchaseSchema,
+  PurchasedLeadPageSchema,
+  LeadWalletSchema,
+  LeadCreditLedgerSchema,
   SegmentSchema,
   SegmentPreviewSchema,
   SegmentFiltersSchema,
@@ -59,6 +67,13 @@ import {
   type LeadStage,
   type LeadSummary,
   type LeadSource,
+  type PlatformLeadFacets,
+  type PlatformLeadPage,
+  type PlatformLeadQuote,
+  type PlatformLeadPurchase,
+  type PurchasedLeadPage,
+  type LeadWallet,
+  type LeadCreditLedger,
   type Segment,
   type SegmentFilters,
   type SegmentPreview,
@@ -797,6 +812,8 @@ interface ApiLead {
   tags: string[] | string | null;
   assigned_employee_id: number | null;
   customer_id: number | null;
+  lead_type?: string | null;
+  platform_lead_id?: number | null;
   converted_at: string | null;
   last_contacted_at: string | null;
   created_at: string;
@@ -818,6 +835,8 @@ function mapLead(lead: ApiLead): Lead {
     assignedEmployeeId:
       lead.assigned_employee_id == null ? null : String(lead.assigned_employee_id),
     customerId: lead.customer_id == null ? null : String(lead.customer_id),
+    leadType: lead.lead_type === "platform" ? "platform" : "shop",
+    platformLeadId: lead.platform_lead_id ?? null,
     convertedAt: lead.converted_at,
     createdAt: lead.created_at,
   });
@@ -933,6 +952,476 @@ export async function convertLead(
     { method: "POST" },
   );
   return { lead: mapLead(result.lead), customer: mapCustomer(result.customer) };
+}
+
+/* ----------------------- Platform lead marketplace ----------------------- */
+
+export interface PlatformLeadFilters {
+  q?: string;
+  gender?: string;
+  incomeGroup?: string;
+  occupation?: string;
+  occupationLevel?: string;
+  educationLevel?: string;
+  ethnicity?: string;
+  primaryLanguage?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  geoTier?: string;
+  maritalStatus?: string;
+  ageBand?: string;
+  minAge?: number | null;
+  maxAge?: number | null;
+  hasKids?: boolean | null;
+  purchaseFrequency?: string;
+  preferredChannel?: string;
+  preferredPayment?: string;
+  sourceKind?: string;
+  minSpend?: number | null;
+  maxSpend?: number | null;
+  minOrderCount?: number | null;
+  minLeadScore?: number | null;
+  minQualityScore?: number | null;
+  tag?: string;
+  facets?: Record<string, string[]>;
+}
+
+interface ApiPlatformLeadFacetValue {
+  value: string;
+  label: string;
+  count: number;
+}
+
+function mapPlatformFacetValues(
+  input: Record<string, ApiPlatformLeadFacetValue[]> | undefined,
+): Record<string, { value: string; label: string; count: number }[]> {
+  const out: Record<string, { value: string; label: string; count: number }[]> = {};
+  for (const [key, rows] of Object.entries(input ?? {})) {
+    out[key] = (rows ?? []).map((row) => ({
+      value: row.value,
+      label: row.label ?? row.value,
+      count: row.count ?? 0,
+    }));
+  }
+  return out;
+}
+
+export async function fetchPlatformLeadFacets(shopId: string): Promise<PlatformLeadFacets> {
+  const raw = await apiRequest<{
+    total_active: number;
+    fields: Record<string, ApiPlatformLeadFacetValue[]>;
+    facets: Record<string, ApiPlatformLeadFacetValue[]>;
+  }>(`/platform-leads/facets?shop_id=${encodeURIComponent(shopId)}`);
+  return PlatformLeadFacetsSchema.parse({
+    totalActive: raw.total_active ?? 0,
+    fields: mapPlatformFacetValues(raw.fields),
+    facets: mapPlatformFacetValues(raw.facets),
+  });
+}
+
+interface ApiPlatformLeadCard {
+  id: number;
+  external_ref: string;
+  display_name: string;
+  gender: string;
+  age_years: number | null;
+  age_band: string;
+  income_group: string;
+  occupation: string;
+  occupation_level: string;
+  education_level: string;
+  ethnicity: string;
+  primary_language: string;
+  city: string;
+  state: string;
+  pincode: string;
+  geo_tier: string;
+  marital_status: string;
+  has_kids: boolean;
+  kids_count: number;
+  household_size: number | null;
+  purchase_total_spend: number;
+  purchase_order_count: number;
+  purchase_avg_order_value: number;
+  last_purchase_at: string | null;
+  purchase_frequency: string;
+  preferred_channel: string;
+  preferred_payment: string;
+  lead_score: number;
+  quality_score: number;
+  source_kind: string;
+  source_name: string;
+  tags: string[];
+  facets: Record<string, string[]>;
+  phone_hint: string;
+  email_hint: string;
+  phone_verified: boolean;
+  email_verified: boolean;
+  whatsapp_verified: boolean;
+  consent_status: string;
+  consent_channels: Record<string, boolean>;
+  purchased: boolean;
+}
+
+function mapPlatformLeadCard(card: ApiPlatformLeadCard) {
+  return PlatformLeadCardSchema.parse({
+    id: card.id,
+    externalRef: card.external_ref ?? "",
+    displayName: card.display_name ?? "",
+    gender: card.gender ?? "unknown",
+    ageYears: card.age_years ?? null,
+    ageBand: card.age_band ?? "",
+    incomeGroup: card.income_group ?? "",
+    occupation: card.occupation ?? "",
+    occupationLevel: card.occupation_level ?? "",
+    educationLevel: card.education_level ?? "",
+    ethnicity: card.ethnicity ?? "",
+    primaryLanguage: card.primary_language ?? "",
+    city: card.city ?? "",
+    state: card.state ?? "",
+    pincode: card.pincode ?? "",
+    geoTier: card.geo_tier ?? "",
+    maritalStatus: card.marital_status ?? "",
+    hasKids: card.has_kids ?? false,
+    kidsCount: card.kids_count ?? 0,
+    householdSize: card.household_size ?? null,
+    purchaseTotalSpend: card.purchase_total_spend ?? 0,
+    purchaseOrderCount: card.purchase_order_count ?? 0,
+    purchaseAvgOrderValue: card.purchase_avg_order_value ?? 0,
+    lastPurchaseAt: card.last_purchase_at ?? null,
+    purchaseFrequency: card.purchase_frequency ?? "",
+    preferredChannel: card.preferred_channel ?? "",
+    preferredPayment: card.preferred_payment ?? "",
+    leadScore: card.lead_score ?? 50,
+    qualityScore: card.quality_score ?? 50,
+    sourceKind: card.source_kind ?? "",
+    sourceName: card.source_name ?? "",
+    tags: card.tags ?? [],
+    facets: card.facets ?? {},
+    phoneHint: card.phone_hint ?? "",
+    emailHint: card.email_hint ?? "",
+    phoneVerified: card.phone_verified ?? false,
+    emailVerified: card.email_verified ?? false,
+    whatsappVerified: card.whatsapp_verified ?? false,
+    consentStatus: card.consent_status ?? "",
+    consentChannels: card.consent_channels ?? {},
+    purchased: card.purchased ?? false,
+  });
+}
+
+function platformFilterParams(filters: PlatformLeadFilters): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (filters.q?.trim()) out.q = filters.q.trim();
+  if (filters.gender) out.gender = filters.gender;
+  if (filters.incomeGroup) out.income_group = filters.incomeGroup;
+  if (filters.occupation) out.occupation = filters.occupation;
+  if (filters.occupationLevel) out.occupation_level = filters.occupationLevel;
+  if (filters.educationLevel) out.education_level = filters.educationLevel;
+  if (filters.ethnicity) out.ethnicity = filters.ethnicity;
+  if (filters.primaryLanguage) out.primary_language = filters.primaryLanguage;
+  if (filters.city) out.city = filters.city;
+  if (filters.state) out.state = filters.state;
+  if (filters.pincode) out.pincode = filters.pincode;
+  if (filters.geoTier) out.geo_tier = filters.geoTier;
+  if (filters.maritalStatus) out.marital_status = filters.maritalStatus;
+  if (filters.ageBand) out.age_band = filters.ageBand;
+  if (filters.minAge != null) out.min_age = String(filters.minAge);
+  if (filters.maxAge != null) out.max_age = String(filters.maxAge);
+  if (filters.hasKids != null) out.has_kids = String(filters.hasKids);
+  if (filters.purchaseFrequency) out.purchase_frequency = filters.purchaseFrequency;
+  if (filters.preferredChannel) out.preferred_channel = filters.preferredChannel;
+  if (filters.preferredPayment) out.preferred_payment = filters.preferredPayment;
+  if (filters.sourceKind) out.source_kind = filters.sourceKind;
+  if (filters.minSpend != null) out.min_spend = String(filters.minSpend);
+  if (filters.maxSpend != null) out.max_spend = String(filters.maxSpend);
+  if (filters.minOrderCount != null) out.min_order_count = String(filters.minOrderCount);
+  if (filters.minLeadScore != null) out.min_lead_score = String(filters.minLeadScore);
+  if (filters.minQualityScore != null) out.min_quality_score = String(filters.minQualityScore);
+  if (filters.tag?.trim()) out.tag = filters.tag.trim();
+  if (filters.facets && Object.keys(filters.facets).length > 0) {
+    out.facets = JSON.stringify(filters.facets);
+  }
+  return out;
+}
+
+function platformFilterBody(filters: PlatformLeadFilters) {
+  const body: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(platformFilterParams(filters))) {
+    if (key === "facets") {
+      body.facets = filters.facets ?? {};
+    } else if (["min_age", "max_age", "has_kids", "min_spend", "max_spend", "min_order_count", "min_lead_score", "min_quality_score"].includes(key)) {
+      const num = Number(value);
+      body[key] = key === "has_kids" ? value === "true" : num;
+    } else {
+      body[key] = value;
+    }
+  }
+  return body;
+}
+
+export async function fetchPlatformLeads(
+  shopId: string,
+  filters: PlatformLeadFilters = {},
+  opts: { limit?: number; offset?: number } = {},
+): Promise<PlatformLeadPage> {
+  const { limit = 50, offset = 0 } = opts;
+  const params = new URLSearchParams({
+    shop_id: shopId,
+    limit: String(limit),
+    offset: String(offset),
+    ...platformFilterParams(filters),
+  });
+  const raw = await apiRequest<{
+    items: ApiPlatformLeadCard[];
+    total: number;
+    limit: number;
+    offset: number;
+    credits_per_lead: number;
+  }>(`/platform-leads?${params.toString()}`);
+  return PlatformLeadPageSchema.parse({
+    items: (raw.items ?? []).map(mapPlatformLeadCard),
+    total: raw.total ?? 0,
+    limit: raw.limit ?? limit,
+    offset: raw.offset ?? offset,
+    creditsPerLead: raw.credits_per_lead ?? 10,
+  });
+}
+
+export interface PlatformLeadPurchaseRequest {
+  filters?: PlatformLeadFilters;
+  leadIds?: number[];
+  maxLeads?: number | null;
+}
+
+export async function quotePlatformLeads(
+  shopId: string,
+  request: PlatformLeadPurchaseRequest = {},
+): Promise<PlatformLeadQuote> {
+  const raw = await apiRequest<{
+    total_matching: number;
+    already_owned: number;
+    purchasable: number;
+    credits_per_lead: number;
+    credits_total: number;
+    wallet_balance: number;
+  }>(`/platform-leads/quote?shop_id=${encodeURIComponent(shopId)}`, {
+    method: "POST",
+    body: JSON.stringify({
+      filters: platformFilterBody(request.filters ?? {}),
+      lead_ids: request.leadIds ?? [],
+      max_leads: request.maxLeads ?? null,
+    }),
+  });
+  return PlatformLeadQuoteSchema.parse({
+    totalMatching: raw.total_matching ?? 0,
+    alreadyOwned: raw.already_owned ?? 0,
+    purchasable: raw.purchasable ?? 0,
+    creditsPerLead: raw.credits_per_lead ?? 10,
+    creditsTotal: raw.credits_total ?? 0,
+    walletBalance: raw.wallet_balance ?? 0,
+  });
+}
+
+export async function purchasePlatformLeads(
+  shopId: string,
+  request: PlatformLeadPurchaseRequest = {},
+): Promise<PlatformLeadPurchase> {
+  const raw = await apiRequest<{
+    order_id: number;
+    purchased: number;
+    skipped_owned: number;
+    skipped_ineligible: number;
+    credits_per_lead: number;
+    credits_spent: number;
+    balance_after: number;
+    platform_lead_ids: number[];
+    shop_lead_ids: number[];
+  }>(`/platform-leads/purchase?shop_id=${encodeURIComponent(shopId)}`, {
+    method: "POST",
+    body: JSON.stringify({
+      filters: request.filters ? platformFilterBody(request.filters) : null,
+      lead_ids: request.leadIds ?? [],
+      max_leads: request.maxLeads ?? null,
+    }),
+  });
+  return PlatformLeadPurchaseSchema.parse({
+    orderId: raw.order_id,
+    purchased: raw.purchased ?? 0,
+    skippedOwned: raw.skipped_owned ?? 0,
+    skippedIneligible: raw.skipped_ineligible ?? 0,
+    creditsPerLead: raw.credits_per_lead ?? 10,
+    creditsSpent: raw.credits_spent ?? 0,
+    balanceAfter: raw.balance_after ?? 0,
+    platformLeadIds: raw.platform_lead_ids ?? [],
+    shopLeadIds: raw.shop_lead_ids ?? [],
+  });
+}
+
+interface ApiPurchasedLead {
+  purchase_id: number;
+  platform_lead_id: number;
+  shop_lead_id: number | null;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  whatsapp: string | null;
+  gender: string;
+  age_years: number | null;
+  age_band: string;
+  income_group: string;
+  occupation: string;
+  education_level: string;
+  primary_language: string;
+  city: string;
+  state: string;
+  pincode: string;
+  purchase_total_spend: number;
+  purchase_order_count: number;
+  lead_score: number;
+  source_kind: string;
+  source_name: string;
+  consent_channels: Record<string, boolean>;
+  credits_spent: number;
+  status: string;
+  purchased_at: string | null;
+}
+
+export async function fetchPurchasedLeads(
+  shopId: string,
+  opts: { limit?: number; offset?: number } = {},
+): Promise<PurchasedLeadPage> {
+  const { limit = 50, offset = 0 } = opts;
+  const params = new URLSearchParams({
+    shop_id: shopId,
+    limit: String(limit),
+    offset: String(offset),
+  });
+  const raw = await apiRequest<{
+    items: ApiPurchasedLead[];
+    total: number;
+    limit: number;
+    offset: number;
+  }>(`/platform-leads/purchased?${params.toString()}`);
+  return PurchasedLeadPageSchema.parse({
+    items: (raw.items ?? []).map((item) => ({
+      purchaseId: item.purchase_id,
+      platformLeadId: item.platform_lead_id,
+      shopLeadId: item.shop_lead_id ?? null,
+      name: item.name ?? "",
+      phone: item.phone ?? null,
+      email: item.email ?? null,
+      whatsapp: item.whatsapp ?? null,
+      gender: item.gender ?? "",
+      ageYears: item.age_years ?? null,
+      ageBand: item.age_band ?? "",
+      incomeGroup: item.income_group ?? "",
+      occupation: item.occupation ?? "",
+      educationLevel: item.education_level ?? "",
+      primaryLanguage: item.primary_language ?? "",
+      city: item.city ?? "",
+      state: item.state ?? "",
+      pincode: item.pincode ?? "",
+      purchaseTotalSpend: item.purchase_total_spend ?? 0,
+      purchaseOrderCount: item.purchase_order_count ?? 0,
+      leadScore: item.lead_score ?? 0,
+      sourceKind: item.source_kind ?? "",
+      sourceName: item.source_name ?? "",
+      consentChannels: item.consent_channels ?? {},
+      creditsSpent: item.credits_spent ?? 0,
+      status: item.status ?? "active",
+      purchasedAt: item.purchased_at ?? null,
+    })),
+    total: raw.total ?? 0,
+    limit: raw.limit ?? limit,
+    offset: raw.offset ?? offset,
+  });
+}
+
+export async function importPlatformLeadsFile(
+  file: File,
+  dryRun = false,
+): Promise<ImportReport> {
+  const form = new FormData();
+  form.append("file", file);
+  return apiRequest<ImportReport>(
+    `/platform-leads/import?dry_run=${dryRun ? "true" : "false"}`,
+    { method: "POST", body: form },
+  );
+}
+
+export async function importLeadsFile(
+  shopId: string,
+  file: File,
+  dryRun = false,
+): Promise<ImportReport> {
+  const form = new FormData();
+  form.append("file", file);
+  const params = new URLSearchParams({
+    shop_id: shopId,
+    dry_run: String(dryRun),
+  });
+  return apiRequest<ImportReport>(`/imports/leads?${params.toString()}`, {
+    method: "POST",
+    body: form,
+  });
+}
+
+export async function fetchLeadWallet(shopId: string): Promise<LeadWallet> {
+  const raw = await apiRequest<{ shop_id: string; balance: number; updated_at: string | null }>(
+    `/lead-wallet?shop_id=${encodeURIComponent(shopId)}`,
+  );
+  return LeadWalletSchema.parse({
+    shopId: raw.shop_id,
+    balance: raw.balance ?? 0,
+    updatedAt: raw.updated_at ?? null,
+  });
+}
+
+export async function fetchLeadWalletLedger(
+  shopId: string,
+  limit = 100,
+): Promise<LeadCreditLedger[]> {
+  const rows = await apiRequest<
+    {
+      id: number;
+      delta: number;
+      reason: string;
+      balance_after: number;
+      ref_type: string;
+      ref_id: string;
+      note: string;
+      created_at: string | null;
+    }[]
+  >(`/lead-wallet/ledger?shop_id=${encodeURIComponent(shopId)}&limit=${limit}`);
+  return rows.map((row) =>
+    LeadCreditLedgerSchema.parse({
+      id: row.id,
+      delta: row.delta,
+      reason: row.reason ?? "",
+      balanceAfter: row.balance_after ?? 0,
+      refType: row.ref_type ?? "",
+      refId: row.ref_id ?? "",
+      note: row.note ?? "",
+      createdAt: row.created_at ?? null,
+    }),
+  );
+}
+
+export async function topupLeadWallet(
+  shopId: string,
+  credits: number,
+  note = "",
+): Promise<LeadWallet> {
+  const raw = await apiRequest<{ shop_id: string; balance: number; updated_at: string | null }>(
+    `/lead-wallet/topup?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "POST", body: JSON.stringify({ credits, note }) },
+  );
+  return LeadWalletSchema.parse({
+    shopId: raw.shop_id,
+    balance: raw.balance ?? 0,
+    updatedAt: raw.updated_at ?? null,
+  });
 }
 
 /* --------------------------- Segments --------------------------- */
