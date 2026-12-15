@@ -38,6 +38,7 @@ Production runs entirely on Railway: **Postgres**, **shopkid-api** (FastAPI Dock
 
 ```bash
 npm run railway:status     # services, domains, deployment status, health
+npm run railway:domains    # custom domains + DNS requirements
 npm run railway:deploy     # redeploy api + pos + storefront from main
 npm run railway:deploy -- api
 npm run railway:logs -- api

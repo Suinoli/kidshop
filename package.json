@@ -19,6 +19,7 @@
     "railway:setup": "bash scripts/railway/provision.sh",
     "railway:deploy": "bash scripts/railway/deploy.sh",
     "railway:status": "bash scripts/railway/status.sh",
+    "railway:domains": "bash scripts/railway/domains.sh",
     "railway:logs": "bash scripts/railway/logs.sh",
     "railway:seed": "bash scripts/railway/seed.sh"
   },

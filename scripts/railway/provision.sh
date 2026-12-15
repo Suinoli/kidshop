@@ -103,7 +103,7 @@ set_var "$API_SERVICE" PORT "8080"
 set_var "$API_SERVICE" DATABASE_URL '${{'"${DB_SERVICE}"'.DATABASE_URL}}'
 set_var "$API_SERVICE" AUTO_CREATE_TABLES "true"
 set_var "$API_SERVICE" SEED_DEMO "true"
-set_var "$API_SERVICE" CORS_ORIGINS "${POS_URL},${STOREFRONT_URL}"
+set_var "$API_SERVICE" CORS_ORIGINS "${CORS_ORIGINS}"
 # JWT_SECRET is generated once; preserve an existing value if present.
 if ! railway variable list --service "$API_SERVICE" --json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("JWT_SECRET") else 1)'; then
   set_var "$API_SERVICE" JWT_SECRET "$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"

@@ -212,6 +212,100 @@ Railway redeploys automatically on variable changes (unless `--skip-deploys`).
 
 ---
 
+## 5.1 Custom domains (fancyfawn.in)
+
+| Domain | Service | Status |
+|---|---|---|
+| `fancyfawn.in` | `storefront` | custom domain added on Railway |
+| `app.fancyfawn.in` | `pos` | custom domain added on Railway |
+
+Railway requires **both** a `CNAME` and a `TXT` record for every custom domain.
+Check the current required values any time with:
+
+```bash
+npm run railway:domains
+railway domain status fancyfawn.in --service storefront --json
+railway domain status app.fancyfawn.in --service pos --json
+```
+
+### Records currently required
+
+**Storefront — `fancyfawn.in`**
+| Type | Name (GoDaddy) | Value |
+|---|---|---|
+| CNAME | `@` | `and522wq.up.railway.app` |
+| TXT | `_railway-verify` | `railway-verify=5ed234d946927ec42086937d8b069e277ef41bf9bdc63d91aa571fe51e07f99b` |
+
+**POS — `app.fancyfawn.in`**
+| Type | Name (GoDaddy) | Value |
+|---|---|---|
+| CNAME | `app` | `x9wmbe6f.up.railway.app` |
+| TXT | `_railway-verify.app` | `railway-verify=be7ecf38818c360bd6d8d761a3ded5d928c21dea8b1ffdeee82cdcfee53d9272` |
+
+> Both CNAME and TXT are required — without the TXT, Railway returns 404 even
+> after the CNAME resolves. SSL certificates are issued automatically (usually
+> within an hour of DNS verification).
+
+### GoDaddy setup
+
+**`app.fancyfawn.in` (subdomain) — works directly in GoDaddy**
+
+1. GoDaddy → **My Products → DNS** for `fancyfawn.in`.
+2. Add a **CNAME** record: Name `app`, Value `x9wmbe6f.up.railway.app`.
+3. Add a **TXT** record: Name `_railway-verify.app`, Value (the token above).
+4. Wait for `railway domain status app.fancyfawn.in --service pos --json` to show `verified: true`.
+
+**`fancyfawn.in` (apex/root) — GoDaddy limitation**
+
+GoDaddy does not support CNAME flattening / ALIAS records at the root, which
+Railway needs for an apex domain. Choose one of:
+
+**Option A — Move DNS to Cloudflare (recommended, keeps the domain at GoDaddy)**
+1. Create a free Cloudflare account, add `fancyfawn.in`, copy the two
+   Cloudflare nameservers.
+2. In GoDaddy → **Nameservers** → **Change** → enter the Cloudflare nameservers.
+3. In Cloudflare DNS add:
+   - `CNAME` `@` → `and522wq.up.railway.app` (Proxy: **on**, orange cloud — Cloudflare flattens it)
+   - `TXT` `_railway-verify` → the storefront token above
+   - `CNAME` `www` → `@` (Proxy: on) if you also want `www.fancyfawn.in`
+4. Cloudflare → **SSL/TLS → Overview** → set mode **Full** (not Full Strict).
+   Enable **Universal SSL** under **SSL/TLS → Edge Certificates**.
+5. Wait for Railway to verify the domain; SSL is issued automatically.
+6. (Optional) Cloudflare **Bulk Redirects**: `https://www.fancyfawn.in/*` → `https://fancyfawn.in/*` (301).
+
+**Option B — Stay on GoDaddy (use `www` + forwarding)**
+1. Add `www.fancyfawn.in` as a custom domain on the `storefront` service in Railway:
+   `railway domain www.fancyfawn.in --service storefront --json` (note the extra TXT/CNAME it returns).
+2. In GoDaddy DNS add the `www` CNAME → `and522wq.up.railway.app` plus its TXT.
+3. In GoDaddy → **Domain Settings → Forwarding** forward `fancyfawn.in` → `https://www.fancyfawn.in` (301, permanent).
+4. Remove the apex `fancyfawn.in` domain from Railway if you no longer want to verify it:
+   `railway domain delete fancyfawn.in --service storefront --yes`
+   (Cloudflare Option A avoids this workaround.)
+
+### CORS
+
+The API already allowlists all of these origins:
+
+```
+https://pos-production-638f52ac.up.railway.app
+https://storefront-production-6e22c59b.up.railway.app
+https://app.fancyfawn.in
+https://fancyfawn.in
+https://www.fancyfawn.in
+```
+
+If you add more domains, update and redeploy the API:
+
+```bash
+railway variable set CORS_ORIGINS="https://a.example,https://b.example" --service shopkid-api
+```
+
+> The frontends still call the API at
+> `https://shopkid-api-production.up.railway.app/api/v1` (baked via `VITE_API_URL`),
+> so no frontend rebuild is needed for the domain change.
+
+---
+
 ## 6. Adding the Seller app later
 
 The `seller` app is not deployed yet. When ready, replicate the static service:
