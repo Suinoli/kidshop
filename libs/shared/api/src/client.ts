@@ -195,6 +195,7 @@ export interface CreatePosSaleItem {
   size: string;
   qty: number;
   unitPrice?: number;
+  taxPercent?: number;
   discountType?: "fixed" | "percentage";
   discountValue?: number;
   allowOversell?: boolean;
@@ -222,6 +223,7 @@ interface ApiPosSaleLine {
   size: string;
   qty: number;
   unit_price: number;
+  tax_percent?: number;
   discount_type: string;
   discount_value: number;
   discount: number;
@@ -904,8 +906,12 @@ export async function fetchLeadSummary(shopId: string): Promise<LeadSummary> {
     qualified: number;
     converted: number;
     lost: number;
+    without_phone?: number;
   }>(`/leads/summary?shop_id=${encodeURIComponent(shopId)}`);
-  return LeadSummarySchema.parse(summary);
+  return LeadSummarySchema.parse({
+    ...summary,
+    withoutPhone: summary.without_phone ?? 0,
+  });
 }
 
 export async function fetchLeadSources(shopId: string): Promise<LeadSource[]> {
@@ -952,6 +958,18 @@ export async function convertLead(
     { method: "POST" },
   );
   return { lead: mapLead(result.lead), customer: mapCustomer(result.customer) };
+}
+
+export async function deleteLead(leadId: string): Promise<void> {
+  await apiRequest(`/leads/${leadId}`, { method: "DELETE" });
+}
+
+export async function deleteLeadsWithoutPhone(shopId: string): Promise<number> {
+  const result = await apiRequest<{ deleted: number }>(
+    `/leads/without-phone?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "DELETE" },
+  );
+  return result.deleted ?? 0;
 }
 
 /* ----------------------- Platform lead marketplace ----------------------- */
@@ -1941,6 +1959,7 @@ function mapPosSale(sale: ApiPosSale): PosSale {
       size: line.size,
       qty: line.qty,
       unitPrice: line.unit_price,
+      taxPercent: line.tax_percent ?? 0,
       discountType: line.discount_type === "percentage" ? "percentage" : "fixed",
       discountValue: line.discount_value,
       discount: line.discount,
@@ -2054,6 +2073,7 @@ function posSaleBody(input: CreatePosSaleInput) {
       size: item.size,
       qty: item.qty,
       unit_price: item.unitPrice,
+      tax_percent: item.taxPercent,
       discount_type: item.discountType ?? "fixed",
       discount_value: item.discountValue ?? 0,
       allow_oversell: item.allowOversell ?? false,

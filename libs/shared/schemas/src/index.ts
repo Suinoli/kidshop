@@ -250,6 +250,7 @@ export const LeadSummarySchema = z.object({
   qualified: z.number().int().nonnegative(),
   converted: z.number().int().nonnegative(),
   lost: z.number().int().nonnegative(),
+  withoutPhone: z.number().int().nonnegative().default(0),
 });
 export type LeadSummary = z.infer<typeof LeadSummarySchema>;
 
@@ -597,6 +598,7 @@ export const PosSaleLineSchema = z.object({
   size: z.string(),
   qty: z.number().int().nonnegative(),
   unitPrice: z.number().nonnegative(),
+  taxPercent: z.number().nonnegative().default(0),
   discountType: z.enum(["fixed", "percentage"]).default("fixed"),
   discountValue: z.number().nonnegative().default(0),
   discount: z.number().nonnegative().default(0),

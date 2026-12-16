@@ -63,6 +63,12 @@ interface CartState {
     discountType: DiscountType,
     discountValue: number,
   ) => void;
+  setLinePrice: (productId: string, size: string, price: number) => void;
+  setLineTaxPercent: (
+    productId: string,
+    size: string,
+    taxPercent: number,
+  ) => void;
   removeLine: (productId: string, size: string) => void;
   setCustomer: (customerId: string | null, customerName?: string | null) => void;
   setDiscount: (discount: number) => void;
@@ -176,6 +182,24 @@ export const useCartStore = create<CartState>((set) => ({
       lines: state.lines.map((l) =>
         l.productId === productId && l.size === size
           ? { ...l, discountType, discountValue: Math.max(0, discountValue) }
+          : l,
+      ),
+    })),
+
+  setLinePrice: (productId, size, price) =>
+    set((state) => ({
+      lines: state.lines.map((l) =>
+        l.productId === productId && l.size === size
+          ? { ...l, price: Math.max(0, price) }
+          : l,
+      ),
+    })),
+
+  setLineTaxPercent: (productId, size, taxPercent) =>
+    set((state) => ({
+      lines: state.lines.map((l) =>
+        l.productId === productId && l.size === size
+          ? { ...l, taxPercent: Math.min(100, Math.max(0, taxPercent)) }
           : l,
       ),
     })),

@@ -3,6 +3,8 @@ import {
   useConvertLead,
   useCreateLead,
   useCustomerTags,
+  useDeleteLead,
+  useDeleteLeadsWithoutPhone,
   useImportLeads,
   useLeadSources,
   useLeadSummary,
@@ -10,6 +12,7 @@ import {
   useUpdateLead,
 } from "@shopkid/api";
 import type { Lead, LeadStage } from "@shopkid/schemas";
+import { useAuthStore } from "@shopkid/state";
 import { DataTable } from "@shopkid/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { LeadMarketplaceTab } from "./leads/LeadMarketplaceTab";
@@ -97,7 +100,12 @@ export function MyLeadsTab({ shopId }: { shopId: string }) {
   const createLead = useCreateLead();
   const updateLead = useUpdateLead();
   const convertLead = useConvertLead();
+  const deleteLead = useDeleteLead();
+  const deleteLeadsWithoutPhone = useDeleteLeadsWithoutPhone();
   const importLeads = useImportLeads();
+  const canManageLeads = useAuthStore(
+    (s) => s.session?.employee.permissions.includes("settings.manage") ?? false,
+  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importDryRun, setImportDryRun] = useState(false);
   const [importMessage, setImportMessage] = useState<{
@@ -122,6 +130,45 @@ export function MyLeadsTab({ shopId }: { shopId: string }) {
   const contacted = summary?.contacted ?? 0;
   const qualified = summary?.qualified ?? 0;
   const convertedCount = summary?.converted ?? 0;
+  const withoutPhoneCount = summary?.withoutPhone ?? 0;
+
+  const removeLead = (lead: Lead) => {
+    if (!window.confirm(`Delete lead "${lead.name}"? This cannot be undone.`)) {
+      return;
+    }
+    setMessage(null);
+    deleteLead.mutate(
+      { shopId, leadId: lead.id },
+      {
+        onSuccess: () =>
+          setMessage({ kind: "success", text: `Deleted ${lead.name}` }),
+        onError: (error) => setMessage({ kind: "error", text: error.message }),
+      },
+    );
+  };
+
+  const removeWithoutPhone = () => {
+    if (!withoutPhoneCount) return;
+    if (
+      !window.confirm(
+        `Delete ${withoutPhoneCount} lead(s) with no phone number? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setMessage(null);
+    deleteLeadsWithoutPhone.mutate(
+      { shopId },
+      {
+        onSuccess: (deleted) =>
+          setMessage({
+            kind: "success",
+            text: `Deleted ${deleted} lead(s) without a phone number`,
+          }),
+        onError: (error) => setMessage({ kind: "error", text: error.message }),
+      },
+    );
+  };
 
   const openCreate = () => {
     setEditing(null);
@@ -329,12 +376,25 @@ export function MyLeadsTab({ shopId }: { shopId: string }) {
                   Convert
                 </button>
               )}
+              {canManageLeads && (
+                <button
+                  className="btn tiny"
+                  type="button"
+                  disabled={deleteLead.isPending}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    removeLead(lead);
+                  }}
+                >
+                  Delete
+                </button>
+              )}
             </div>
           );
         },
       },
     ],
-    [convertLead.isPending],
+    [convertLead.isPending, canManageLeads, deleteLead.isPending],
   );
 
   const sourceOptions = Array.from(
@@ -411,6 +471,21 @@ export function MyLeadsTab({ shopId }: { shopId: string }) {
             <button className="btn tiny primary" type="button" onClick={openCreate}>
               + Add lead
             </button>
+            {canManageLeads && (
+              <button
+                className="btn tiny"
+                type="button"
+                disabled={
+                  withoutPhoneCount === 0 || deleteLeadsWithoutPhone.isPending
+                }
+                title="Delete leads with no phone number"
+                onClick={removeWithoutPhone}
+              >
+                {deleteLeadsWithoutPhone.isPending
+                  ? "Deleting…"
+                  : `Delete without phone (${withoutPhoneCount})`}
+              </button>
+            )}
           </div>
         </div>
         {message && <p className={`notice ${message.kind}`}>{message.text}</p>}

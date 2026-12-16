@@ -1037,7 +1037,27 @@ input {
 .pager-buttons {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.pager-page {
+  min-width: 28px;
+  text-align: center;
+}
+
+.pager-page.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  cursor: default;
+}
+
+.pager-ellipsis {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 0 2px;
 }
 
 .field-label {
@@ -1830,7 +1850,7 @@ input {
 }
 
 .cart-line-discount input {
-  width: 64px;
+  width: 76px;
   text-align: right;
 }
 
@@ -1972,7 +1992,7 @@ input {
 
 .modal-line {
   display: grid;
-  grid-template-columns: 1fr 70px 90px 120px auto;
+  grid-template-columns: 1fr 58px 84px 60px 120px auto;
   align-items: end;
   gap: 8px;
   border: 1px solid var(--line);

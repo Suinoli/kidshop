@@ -19,6 +19,7 @@ type DraftLine = {
   size: string;
   qty: number;
   unitPrice: number;
+  taxPercent: number;
   discountType: "fixed" | "percentage";
   discountValue: number;
 };
@@ -191,6 +192,7 @@ export function SalesView({ shopId }: { shopId: string }) {
         size: line.size,
         qty: line.qty,
         unitPrice: line.unitPrice,
+        taxPercent: line.taxPercent ?? 0,
         discountType: line.discountType,
         discountValue: line.discountValue,
       })),
@@ -232,6 +234,7 @@ export function SalesView({ shopId }: { shopId: string }) {
           size: line.size,
           qty: line.qty,
           unitPrice: line.unitPrice,
+          taxPercent: line.taxPercent,
           discountType: line.discountType,
           discountValue: line.discountValue,
           allowOversell: true,
@@ -831,6 +834,20 @@ export function SalesView({ shopId }: { shopId: string }) {
                       value={line.unitPrice}
                       onChange={(e) =>
                         patchDraftLine(index, { unitPrice: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Tax %</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={line.taxPercent}
+                      onChange={(e) =>
+                        patchDraftLine(index, {
+                          taxPercent: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                        })
                       }
                     />
                   </label>

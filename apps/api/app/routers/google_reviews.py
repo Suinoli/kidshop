@@ -17,6 +17,7 @@ from app.schemas import (
     GoogleReviewSendOut,
     GoogleReviewUpdate,
 )
+from app.services.customer_tags import apply_customer_tags, normalize_tags
 from app.services.marketing_dispatch import get_connection
 from app.services.messaging import (
     DEFAULT_GOOGLE_TEMPLATE,
@@ -25,6 +26,8 @@ from app.services.messaging import (
 )
 
 router = APIRouter(prefix="/google-reviews", tags=["google-reviews"])
+
+GOOGLE_REVIEW_TAG = "google-review"
 
 
 def _sale_day(sale: PosSale) -> date | None:
@@ -110,6 +113,7 @@ def update_google_review(
     sale = _get_sale(db, sale_id)
     ensure_shop_access(employee, sale.shop_id)
     now = datetime.now(timezone.utc)
+    previous_status = sale.google_review_status or "none"
     sale.google_review_status = payload.status
     if payload.status in ("done", "skipped"):
         sale.google_review_marked_at = sale.google_review_marked_at or now
@@ -119,6 +123,23 @@ def update_google_review(
         sale.google_review_requested_at = sale.google_review_requested_at or now
     if payload.note is not None:
         sale.google_review_note = payload.note.strip()
+
+    # Keep a customer tag in sync so reviewed customers can be filtered.
+    customer = sale.customer
+    if customer is not None:
+        current_tags = normalize_tags(customer.tags)
+        has_tag = any(tag.lower() == GOOGLE_REVIEW_TAG for tag in current_tags)
+        if payload.status == "done":
+            if not has_tag:
+                apply_customer_tags(
+                    customer, normalize_tags([*current_tags, GOOGLE_REVIEW_TAG])
+                )
+        elif previous_status == "done" and has_tag:
+            apply_customer_tags(
+                customer,
+                [tag for tag in current_tags if tag.lower() != GOOGLE_REVIEW_TAG],
+            )
+
     db.commit()
     db.refresh(sale)
     return _review_out(sale)
