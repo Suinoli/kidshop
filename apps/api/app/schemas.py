@@ -259,6 +259,11 @@ class LeadSummaryOut(BaseModel):
     qualified: int
     converted: int
     lost: int
+    without_phone: int = 0
+
+
+class LeadBulkDeleteOut(BaseModel):
+    deleted: int = 0
 
 
 class LeadSourceOut(BaseModel):
@@ -806,6 +811,8 @@ class PosSaleLineIn(BaseModel):
     size: str = Field(default="One Size", max_length=60)
     qty: int = Field(ge=1)
     unit_price: float | None = Field(default=None, ge=0)
+    # Optional per-line tax override (useful when the product has no tax rate).
+    tax_percent: float | None = Field(default=None, ge=0, le=100)
     discount_type: Literal["fixed", "percentage"] = "fixed"
     discount_value: float = Field(default=0, ge=0)
     # Allow selling when stock is insufficient (out-of-stock / oversell).
@@ -856,6 +863,7 @@ class PosSaleLineOut(BaseModel):
     size: str
     qty: int
     unit_price: float
+    tax_percent: float = 0
     discount_type: str = "fixed"
     discount_value: float = 0
     discount: float = 0

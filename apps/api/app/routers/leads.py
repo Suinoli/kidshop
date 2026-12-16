@@ -1,13 +1,14 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_db
-from app.deps import get_current_employee
+from app.deps import get_current_employee, require_permission
 from app.models import Customer, Employee, Lead
 from app.schemas import (
+    LeadBulkDeleteOut,
     LeadConvertOut,
     LeadCreate,
     LeadOut,
@@ -99,6 +100,14 @@ def lead_summary(shop_id: str = Query("s1"), db: Session = Depends(get_db)):
         ).all()
     )
     total = db.scalar(select(func.count()).select_from(Lead).where(where)) or 0
+    without_phone = (
+        db.scalar(
+            select(func.count())
+            .select_from(Lead)
+            .where(where, or_(Lead.phone.is_(None), Lead.phone == ""))
+        )
+        or 0
+    )
     return LeadSummaryOut(
         total=int(total),
         new=int(by_stage.get("new", 0)),
@@ -106,6 +115,7 @@ def lead_summary(shop_id: str = Query("s1"), db: Session = Depends(get_db)):
         qualified=int(by_stage.get("qualified", 0)),
         converted=int(by_stage.get("converted", 0)),
         lost=int(by_stage.get("lost", 0)),
+        without_phone=int(without_phone),
     )
 
 
@@ -119,6 +129,26 @@ def lead_sources(shop_id: str = Query("s1"), db: Session = Depends(get_db)):
         .order_by(count.desc(), Lead.source)
     ).all()
     return [LeadSourceOut(source=source, count=int(total)) for source, total in rows]
+
+
+@router.delete("/without-phone", response_model=LeadBulkDeleteOut)
+def delete_leads_without_phone(
+    shop_id: str = Query(""),
+    db: Session = Depends(get_db),
+    employee: Employee = Depends(require_permission("settings.manage")),
+):
+    """Admin-only: delete all leads in the shop that have no phone number."""
+    target_shop = shop_id or employee.shop_id
+    if target_shop != employee.shop_id:
+        raise HTTPException(status_code=403, detail="Cross-shop access denied")
+    result = db.execute(
+        delete(Lead).where(
+            Lead.shop_id == target_shop,
+            or_(Lead.phone.is_(None), Lead.phone == ""),
+        )
+    )
+    db.commit()
+    return LeadBulkDeleteOut(deleted=int(result.rowcount or 0))
 
 
 @router.get("/{lead_id}", response_model=LeadOut)
@@ -314,3 +344,19 @@ def convert_lead(
     db.refresh(lead)
     db.refresh(customer)
     return LeadConvertOut(lead=lead, customer=customer)
+
+
+@router.delete("/{lead_id}", status_code=204)
+def delete_lead(
+    lead_id: int,
+    db: Session = Depends(get_db),
+    employee: Employee = Depends(require_permission("settings.manage")),
+):
+    """Admin-only: delete a lead (used to clean up phone-less contacts)."""
+    lead = db.get(Lead, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    if lead.shop_id != employee.shop_id:
+        raise HTTPException(status_code=403, detail="Cross-shop access denied")
+    db.delete(lead)
+    db.commit()

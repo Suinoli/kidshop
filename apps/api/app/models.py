@@ -833,6 +833,7 @@ class PosSaleLine(Base):
     size: Mapped[str] = mapped_column(String(60), default="One Size")
     qty: Mapped[int] = mapped_column(Integer, default=1)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    tax_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0"))
     discount_type: Mapped[str] = mapped_column(String(16), default="fixed")
     discount_value: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=Decimal("0")
