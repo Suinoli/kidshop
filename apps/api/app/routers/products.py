@@ -265,7 +265,8 @@ def create_product(
             ProductImage(
                 url=image.url,
                 alt=image.alt,
-                position=image.position if image.position else index,
+                position=index,
+                kind=image.kind,
             )
         )
     for variant in payload.variants:
@@ -337,12 +338,16 @@ def update_product(
         product.tags = resolve_tags(db, product.shop_id, payload.tags)
     if payload.images is not None:
         product.images.clear()
+        # Flush the deletes before reusing positions 0..n so the
+        # (product_id, position) unique constraint stays satisfied.
+        db.flush()
         for index, image in enumerate(payload.images):
             product.images.append(
                 ProductImage(
                     url=image.url,
                     alt=image.alt,
-                    position=image.position if image.position else index,
+                    position=index,
+                    kind=image.kind,
                 )
             )
 

@@ -96,6 +96,13 @@ def _base_conditions(db: Session) -> list:
     return conditions
 
 
+def _gallery_image(product: Product) -> str | None:
+    for image in product.images:
+        if (image.kind or "gallery") != "size_chart":
+            return image.url
+    return None
+
+
 def _summary(product: Product) -> StoreProductSummary:
     sizes = sorted({variant.size for variant in product.variants if variant.size})
     return StoreProductSummary(
@@ -110,7 +117,7 @@ def _summary(product: Product) -> StoreProductSummary:
         price=float(product.unit_price),
         price_with_tax=float(product.price_with_tax),
         discount_percent=float(product.discount_percent),
-        image=product.images[0].url if product.images else None,
+        image=_gallery_image(product),
         sizes=sizes,
         tags=sorted(tag.name for tag in product.tags),
         in_stock=any(variant.stock > 0 for variant in product.variants),
@@ -146,7 +153,11 @@ def _detail(product: Product, related: list[Product]) -> StoreProductDetail:
             for variant in product.variants
         ],
         images=[
-            StoreImageOut(url=image.url, alt=image.alt or "")
+            StoreImageOut(
+                url=image.url,
+                alt=image.alt or "",
+                kind=image.kind or "gallery",
+            )
             for image in product.images
         ],
         related=[_summary(item) for item in related],
@@ -1019,7 +1030,7 @@ def _cart_out(db: Session, cart: StoreCart) -> StoreCartOut:
                 "product_id": product.id,
                 "variant_id": variant.id if variant else None,
                 "product_name": product.name,
-                "image": product.images[0].url if product.images else None,
+                "image": _gallery_image(product),
                 "size": item.size,
                 "qty": item.qty,
                 "unit_price": unit_price,

@@ -6,6 +6,7 @@ import {
   EmployeeSchema,
   LoginInputSchema,
   ManagedProductSchema,
+  MediaAssetSchema,
   PosSaleSchema,
   ProductSchema,
   TagDiscountSchema,
@@ -50,6 +51,8 @@ import {
   type LoginInput,
   type Permission,
   type ManagedProduct,
+  type ManagedProductImage,
+  type MediaAsset,
   type PosSale,
   type Product,
   type TagDiscount,
@@ -91,7 +94,18 @@ import {
   type Session,
   type Shop,
 } from "@shopkid/schemas";
-import { apiRequest } from "./http";
+import { API_BASE_URL, apiRequest } from "./http";
+
+/** Resolve DB-stored relative media paths (e.g. /api/v1/media/3) to a full URL. */
+export function resolveMediaUrl(url?: string | null): string | null {
+  if (!url) return url ?? null;
+  if (/^(https?:|data:|blob:)/i.test(url)) return url;
+  if (url.startsWith("/")) {
+    const origin = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
+    return `${origin}${url}`;
+  }
+  return url;
+}
 
 /* Backend DTOs (snake_case) */
 interface ApiShop {
@@ -141,7 +155,18 @@ interface ApiProduct {
   safety_info?: string;
   moderation_state?: string;
   tags?: { id: number; name: string }[];
+  images?: { url: string; alt?: string; kind?: string; position?: number }[];
   variants: ApiVariant[];
+}
+
+interface ApiMediaAsset {
+  id: number;
+  shop_id: string;
+  url: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  alt: string;
 }
 
 interface ApiCustomer {
@@ -469,6 +494,12 @@ export interface ManagedVariantInput {
   mrp: number;
 }
 
+export interface ManagedImageInput {
+  url: string;
+  alt?: string;
+  kind?: "gallery" | "size_chart";
+}
+
 export interface UpdateManagedProductInput {
   name: string;
   category: string;
@@ -492,6 +523,7 @@ export interface UpdateManagedProductInput {
   safetyInfo: string;
   status?: string;
   tags?: string[];
+  images?: ManagedImageInput[];
   variants: ManagedVariantInput[];
 }
 
@@ -536,6 +568,11 @@ function mapManagedProduct(product: ApiProduct): ManagedProduct {
     safetyInfo: product.safety_info ?? "",
     moderationState: product.moderation_state ?? "approved",
     tags: (product.tags ?? []).map((tag) => tag.name),
+    images: (product.images ?? []).map((image) => ({
+      url: image.url,
+      alt: image.alt ?? "",
+      kind: image.kind === "size_chart" ? "size_chart" : "gallery",
+    })),
     variants: (product.variants ?? []).map((variant) => ({
       id: variant.id,
       size: variant.size,
@@ -595,6 +632,12 @@ export async function updateManagedProduct(
       safety_info: input.safetyInfo,
       status: input.status,
       tags: input.tags ?? [],
+      images: (input.images ?? []).map((image, index) => ({
+        url: image.url,
+        alt: image.alt ?? "",
+        kind: image.kind ?? "gallery",
+        position: index,
+      })),
       variants: input.variants.map((variant) => ({
         id: variant.id,
         size: variant.size,
@@ -607,6 +650,48 @@ export async function updateManagedProduct(
     }),
   });
   return mapManagedProduct(product);
+}
+
+function mapMediaAsset(asset: ApiMediaAsset): MediaAsset {
+  return MediaAssetSchema.parse({
+    id: asset.id,
+    shopId: asset.shop_id,
+    url: asset.url,
+    filename: asset.filename ?? "",
+    contentType: asset.content_type ?? "",
+    sizeBytes: asset.size_bytes ?? 0,
+    alt: asset.alt ?? "",
+  });
+}
+
+export async function fetchMediaLibrary(shopId: string): Promise<MediaAsset[]> {
+  const params = new URLSearchParams({ shop_id: shopId });
+  const rows = await apiRequest<ApiMediaAsset[]>(`/media?${params.toString()}`);
+  return rows.map(mapMediaAsset);
+}
+
+export async function uploadMediaFile(
+  shopId: string,
+  file: File,
+  alt = "",
+): Promise<MediaAsset> {
+  const form = new FormData();
+  form.append("file", file);
+  if (alt.trim()) form.append("alt", alt.trim());
+  const params = new URLSearchParams({ shop_id: shopId });
+  const asset = await apiRequest<ApiMediaAsset>(`/media?${params.toString()}`, {
+    method: "POST",
+    body: form,
+  });
+  return mapMediaAsset(asset);
+}
+
+export async function deleteMediaAsset(
+  shopId: string,
+  assetId: number,
+): Promise<void> {
+  const params = new URLSearchParams({ shop_id: shopId });
+  await apiRequest(`/media/${assetId}?${params.toString()}`, { method: "DELETE" });
 }
 
 export async function importProductsFile(
