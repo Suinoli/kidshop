@@ -1480,6 +1480,25 @@ export async function importLeadsFile(
   });
 }
 
+export async function importSalesFiles(
+  shopId: string,
+  salesFile: File,
+  itemsFile: File,
+  dryRun = false,
+): Promise<ImportReport> {
+  const form = new FormData();
+  form.append("sales_file", salesFile);
+  form.append("items_file", itemsFile);
+  const params = new URLSearchParams({
+    shop_id: shopId,
+    dry_run: String(dryRun),
+  });
+  return apiRequest<ImportReport>(`/imports/sales?${params.toString()}`, {
+    method: "POST",
+    body: form,
+  });
+}
+
 export async function fetchLeadWallet(shopId: string): Promise<LeadWallet> {
   const raw = await apiRequest<{ shop_id: string; balance: number; updated_at: string | null }>(
     `/lead-wallet?shop_id=${encodeURIComponent(shopId)}`,

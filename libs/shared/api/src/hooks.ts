@@ -64,6 +64,7 @@ import {
   fetchPurchasedLeads,
   importPlatformLeadsFile,
   importLeadsFile,
+  importSalesFiles,
   fetchLeadWallet,
   fetchLeadWalletLedger,
   topupLeadWallet,
@@ -1128,6 +1129,28 @@ export function useImportLeads(): UseMutationResult<
     mutationFn: ({ shopId, file, dryRun }) => importLeadsFile(shopId, file, dryRun),
     onSuccess: (_report, variables) =>
       invalidateLeadQueries(queryClient, variables.shopId),
+  });
+}
+
+export function useImportSales(): UseMutationResult<
+  ImportReport,
+  Error,
+  { shopId: string; salesFile: File; itemsFile: File; dryRun?: boolean }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, salesFile, itemsFile, dryRun }) =>
+      importSalesFiles(shopId, salesFile, itemsFile, dryRun),
+    onSuccess: (report) => {
+      queryClient.invalidateQueries({ queryKey: ["pos-sales", report.shop_id] });
+      queryClient.invalidateQueries({ queryKey: ["customers", report.shop_id] });
+      queryClient.invalidateQueries({
+        queryKey: ["customers-summary", report.shop_id],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["rebuy-predictions", report.shop_id],
+      });
+    },
   });
 }
 

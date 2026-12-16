@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import {
+  useImportSales,
   usePosSales,
   usePosSettings,
   useShops,
   useUpdateGoogleReview,
   useUpdatePosSale,
 } from "@shopkid/api";
+import type { ImportReport } from "@shopkid/api";
 import type { PosSale } from "@shopkid/schemas";
 import { formatINR, formatINRExact } from "@shopkid/state";
 import { buildInvoiceText, emailUrl, smsUrl, whatsappUrl } from "../lib/invoice";
@@ -170,6 +172,13 @@ export function SalesView({ shopId }: { shopId: string }) {
   const [draftDiscountValue, setDraftDiscountValue] = useState(0);
   const [editError, setEditError] = useState("");
   const [viewingSale, setViewingSale] = useState<PosSale | null>(null);
+  const [showSalesImport, setShowSalesImport] = useState(false);
+  const [salesImportFile, setSalesImportFile] = useState<File | null>(null);
+  const [itemsImportFile, setItemsImportFile] = useState<File | null>(null);
+  const [salesImportDryRun, setSalesImportDryRun] = useState(false);
+  const [salesImportReport, setSalesImportReport] = useState<ImportReport | null>(null);
+  const [salesImportError, setSalesImportError] = useState("");
+  const importSales = useImportSales();
 
   const printInvoice = () => {
     const cleanup = () => {
@@ -354,9 +363,22 @@ export function SalesView({ shopId }: { shopId: string }) {
       <section className="panel">
         <div className="panel-head">
           <h2>{statusFilter === "draft" ? "Draft bills" : "Sales orders"}</h2>
-          <span className="muted tiny">
-            {from} → {to} · {total} order(s)
-          </span>
+          <div className="row-actions">
+            <span className="muted tiny">
+              {from} → {to} · {total} order(s)
+            </span>
+            <button
+              className="btn tiny"
+              type="button"
+              onClick={() => {
+                setSalesImportError("");
+                setSalesImportReport(null);
+                setShowSalesImport(true);
+              }}
+            >
+              Import historical sales
+            </button>
+          </div>
         </div>
 
         {isLoading ? (
@@ -536,6 +558,120 @@ export function SalesView({ shopId }: { shopId: string }) {
 
       <TeamPerformance shopId={shopId} />
       <ReturnsPanel shopId={shopId} />
+
+      {showSalesImport && (
+        <div className="modal-backdrop" onClick={() => setShowSalesImport(false)}>
+          <div
+            className="modal-card"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-head">
+              <h2>Import historical sales</h2>
+              <button className="link" onClick={() => setShowSalesImport(false)}>
+                ✕
+              </button>
+            </div>
+            <p className="muted tiny">
+              Upload your sales CSV and sale-items CSV. Matching customers are
+              created automatically and items are linked by SKU when possible.
+              Re-uploading the same files skips existing sales.
+            </p>
+            <div className="modal-grid">
+              <label>
+                Sales CSV
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={(event) => {
+                    setSalesImportFile(event.target.files?.[0] ?? null);
+                    setSalesImportReport(null);
+                  }}
+                />
+              </label>
+              <label>
+                Sale items CSV
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={(event) => {
+                    setItemsImportFile(event.target.files?.[0] ?? null);
+                    setSalesImportReport(null);
+                  }}
+                />
+              </label>
+            </div>
+            <label className="checkbox-inline">
+              <input
+                type="checkbox"
+                checked={salesImportDryRun}
+                onChange={(event) => setSalesImportDryRun(event.target.checked)}
+              />
+              Dry run (validate without saving)
+            </label>
+            {salesImportError && <p className="notice error">{salesImportError}</p>}
+            {salesImportReport && (
+              <div className="notice success">
+                <p>
+                  {salesImportReport.dry_run ? "Dry run complete" : "Import complete"}:
+                  {" "}
+                  {salesImportReport.created} sale(s) created, {" "}
+                  {salesImportReport.skipped} skipped, {" "}
+                  {salesImportReport.details.lines_created ?? 0} line item(s), {" "}
+                  {salesImportReport.details.customers_created ?? 0} new customer(s).
+                </p>
+                {salesImportReport.errors.length > 0 && (
+                  <p className="muted tiny">
+                    {salesImportReport.errors.length} row issue(s) — first:{" "}
+                    {salesImportReport.errors[0].message}
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="row-actions">
+              <button
+                className="btn primary"
+                type="button"
+                disabled={
+                  !salesImportFile || !itemsImportFile || importSales.isPending
+                }
+                onClick={() => {
+                  setSalesImportError("");
+                  setSalesImportReport(null);
+                  if (!salesImportFile || !itemsImportFile) {
+                    setSalesImportError("Choose both CSV files first");
+                    return;
+                  }
+                  importSales.mutate(
+                    {
+                      shopId,
+                      salesFile: salesImportFile,
+                      itemsFile: itemsImportFile,
+                      dryRun: salesImportDryRun,
+                    },
+                    {
+                      onSuccess: (report) => setSalesImportReport(report),
+                      onError: (error) => setSalesImportError(error.message),
+                    },
+                  );
+                }}
+              >
+                {importSales.isPending
+                  ? "Importing…"
+                  : salesImportDryRun
+                    ? "Validate files"
+                    : "Import sales"}
+              </button>
+              <button
+                className="btn"
+                type="button"
+                onClick={() => setShowSalesImport(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {returningSale && (
         <ReturnModal
