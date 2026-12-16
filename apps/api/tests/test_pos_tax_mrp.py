@@ -83,3 +83,65 @@ def test_exclusive_tax_adds_tax_on_top_of_mrp(db):
     assert float(sale.subtotal) == 220.0
     assert float(sale.tax) == 22.0
     assert float(sale.total) == 242.0
+
+
+def test_line_price_and_tax_percent_override(db):
+    employee = _employee(db)
+    product = Product(
+        shop_id="s1",
+        name="No Tax Tee",
+        category="Tops",
+        unit_price=Decimal("100"),
+        tax_percent=Decimal("0"),
+        status="active",
+    )
+    product.variants.append(
+        ProductVariant(size="S", stock=5, raw_qty=5, unit_price=100)
+    )
+    db.add(product)
+    db.commit()
+    db.refresh(product)
+
+    sale = create_pos_sale(
+        PosSaleCreate(
+            items=[
+                {
+                    "product_id": product.id,
+                    "size": "S",
+                    "qty": 1,
+                    "unit_price": 150,
+                    "tax_percent": 18,
+                }
+            ]
+        ),
+        db=db,
+        employee=employee,
+    )
+
+    assert float(sale.subtotal) == 150.0
+    assert float(sale.tax) == 22.88  # 150 * 18 / 118 inclusive
+    assert float(sale.lines[0].unit_price) == 150.0
+    assert float(sale.lines[0].tax_percent) == 18.0
+
+
+def test_custom_line_uses_fallback_tax_percent(db):
+    employee = _employee(db)
+    product = _product(db)
+    sale = create_pos_sale(
+        PosSaleCreate(
+            tax_percent=12,
+            items=[
+                {
+                    "product_name": "Custom Alteration",
+                    "size": "One Size",
+                    "qty": 1,
+                    "unit_price": 100,
+                }
+            ],
+        ),
+        db=db,
+        employee=employee,
+    )
+    assert float(sale.subtotal) == 100.0
+    assert float(sale.tax) == 10.71  # 100 * 12 / 112 inclusive
+    assert float(sale.lines[0].tax_percent) == 12.0

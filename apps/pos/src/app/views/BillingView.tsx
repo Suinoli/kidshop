@@ -11,6 +11,7 @@ import {
   useTagDiscounts,
 } from "@shopkid/api";
 import type { PosSale, Product } from "@shopkid/schemas";
+import { buildPageNumbers } from "@shopkid/ui";
 import {
   cartTotals,
   computeTagDiscounts,
@@ -100,6 +101,8 @@ export function BillingView({ shopId }: { shopId: string }) {
   const setDiscount = useCartStore((s) => s.setDiscount);
   const setDiscountType = useCartStore((s) => s.setDiscountType);
   const setLineDiscount = useCartStore((s) => s.setLineDiscount);
+  const setLinePrice = useCartStore((s) => s.setLinePrice);
+  const setLineTaxPercent = useCartStore((s) => s.setLineTaxPercent);
   const setQty = useCartStore((s) => s.setQty);
   const removeLine = useCartStore((s) => s.removeLine);
   const clear = useCartStore((s) => s.clear);
@@ -252,6 +255,7 @@ export function BillingView({ shopId }: { shopId: string }) {
       size: line.size,
       qty: line.qty,
       unitPrice: line.price,
+      taxPercent: line.taxPercent,
       discountType: line.discountType,
       discountValue: line.discountValue,
       allowOversell: !line.custom && line.qty > line.stock,
@@ -266,6 +270,8 @@ export function BillingView({ shopId }: { shopId: string }) {
         productId: line.productId,
         size: line.size,
         qty: line.qty,
+        price: line.price,
+        taxPercent: line.taxPercent,
         discountType: line.discountType,
         discountValue: line.discountValue,
       })),
@@ -307,6 +313,8 @@ export function BillingView({ shopId }: { shopId: string }) {
                 line.productId === original.productId &&
                 line.size === original.size &&
                 line.qty === original.qty &&
+                line.price === original.price &&
+                line.taxPercent === original.taxPercent &&
                 line.discountType === original.discountType &&
                 line.discountValue === original.discountValue
               );
@@ -401,17 +409,26 @@ export function BillingView({ shopId }: { shopId: string }) {
             {totalProducts ? `${productPage!.offset + 1}–${Math.min(productPage!.offset + PAGE_SIZE, totalProducts)} of ${totalProducts}` : "0"} products
           </span>
           <div className="pager-buttons">
-            <button className="btn tiny" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-              Prev
-            </button>
-            <span className="muted tiny">Page {page}</span>
-            <button
-              className="btn tiny"
-              disabled={page * PAGE_SIZE >= totalProducts}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </button>
+            {buildPageNumbers(page, Math.max(1, Math.ceil(totalProducts / PAGE_SIZE))).map(
+              (item, index) =>
+                item === "ellipsis" ? (
+                  <span className="pager-ellipsis" key={`ellipsis-${index}`}>
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    className={`btn tiny pager-page ${item === page ? "active" : ""}`}
+                    aria-current={item === page ? "page" : undefined}
+                    onClick={() => {
+                      if (item !== page) setPage(item);
+                    }}
+                  >
+                    {item}
+                  </button>
+                ),
+            )}
           </div>
         </div>
       </section>
@@ -532,6 +549,34 @@ export function BillingView({ shopId }: { shopId: string }) {
                 <button className="link danger" onClick={() => removeLine(l.productId, l.size)}>
                   ✕
                 </button>
+              </div>
+              <div className="cart-line-discount">
+                <span className="muted tiny">Price ₹</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="1"
+                  value={l.price}
+                  onChange={(e) =>
+                    setLinePrice(l.productId, l.size, Number(e.target.value) || 0)
+                  }
+                  aria-label={`${l.name} price`}
+                />
+                <span className="muted tiny">Tax %</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={l.taxPercent}
+                  onChange={(e) =>
+                    setLineTaxPercent(
+                      l.productId,
+                      l.size,
+                      Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                    )
+                  }
+                  aria-label={`${l.name} tax percent`}
+                />
               </div>
               <div className="cart-line-discount">
                 <span className="muted tiny">Item discount</span>

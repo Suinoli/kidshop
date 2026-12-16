@@ -54,6 +54,8 @@ import {
   createLead,
   updateLead,
   convertLead,
+  deleteLead,
+  deleteLeadsWithoutPhone,
   fetchPlatformLeadFacets,
   fetchPlatformLeads,
   quotePlatformLeads,
@@ -974,6 +976,32 @@ export function useConvertLead(): UseMutationResult<
       });
       queryClient.invalidateQueries({ queryKey: ["customer-tags", result.customer.shopId] });
     },
+  });
+}
+
+export function useDeleteLead(): UseMutationResult<
+  void,
+  Error,
+  { shopId: string; leadId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ leadId }) => deleteLead(leadId),
+    onSuccess: (_result, variables) =>
+      invalidateLeadQueries(queryClient, variables.shopId),
+  });
+}
+
+export function useDeleteLeadsWithoutPhone(): UseMutationResult<
+  number,
+  Error,
+  { shopId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId }) => deleteLeadsWithoutPhone(shopId),
+    onSuccess: (_result, variables) =>
+      invalidateLeadQueries(queryClient, variables.shopId),
   });
 }
 

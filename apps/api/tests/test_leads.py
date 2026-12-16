@@ -1,7 +1,12 @@
+import pytest
+from fastapi import HTTPException
+
 from app.models import Customer, Employee, Lead
 from app.routers.leads import (
     convert_lead,
     create_lead,
+    delete_lead,
+    delete_leads_without_phone,
     lead_sources,
     lead_summary,
     list_leads,
@@ -136,6 +141,59 @@ def test_manual_rename_preserves_previous_name_as_alias(db):
     )
     assert updated.name == "Priya Sharma"
     assert '[manual] Alias: "Priya"' in (updated.notes or "")
+
+
+def test_admin_can_delete_phone_less_lead_individually_and_in_bulk(db):
+    employee = _employee(db)
+    with_phone = create_lead(
+        LeadCreate(name="Has Phone", phone="9000000030", source="manual"),
+        shop_id="s1",
+        db=db,
+        employee=employee,
+    )
+    no_phone = create_lead(
+        LeadCreate(name="No Phone One", source="whatsapp-group"),
+        shop_id="s1",
+        db=db,
+        employee=employee,
+    )
+    create_lead(
+        LeadCreate(name="No Phone Two", source="whatsapp-group"),
+        shop_id="s1",
+        db=db,
+        employee=employee,
+    )
+    assert lead_summary(shop_id="s1", db=db).without_phone == 2
+
+    delete_lead(no_phone.id, db=db, employee=employee)
+    assert db.get(Lead, no_phone.id) is None
+    assert lead_summary(shop_id="s1", db=db).without_phone == 1
+
+    result = delete_leads_without_phone(shop_id="s1", db=db, employee=employee)
+    assert result.deleted == 1
+    remaining = db.query(Lead).filter_by(shop_id="s1").all()
+    assert [lead.id for lead in remaining] == [with_phone.id]
+    assert lead_summary(shop_id="s1", db=db).without_phone == 0
+
+    # Admin can also delete a lead that has a phone number.
+    delete_lead(with_phone.id, db=db, employee=employee)
+    assert db.get(Lead, with_phone.id) is None
+    assert db.query(Lead).filter_by(shop_id="s1").count() == 0
+
+
+def test_lead_delete_requires_settings_manage_permission():
+    from app.deps import require_permission
+
+    cashier = Employee(
+        shop_id="s1",
+        name="Cashier",
+        email="cashier-delete@example.test",
+        role="cashier",
+        permissions=["pos.billing"],
+    )
+    with pytest.raises(HTTPException) as exc:
+        require_permission("settings.manage")(employee=cashier)
+    assert exc.value.status_code == 403
 
 
 def test_convert_lead_reuses_existing_customer_by_phone(db):

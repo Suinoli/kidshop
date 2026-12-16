@@ -319,6 +319,26 @@ def test_google_review_tracking_and_excludes_done_customers(db, monkeypatch):
     )
     assert updated.status == "done"
     assert updated.marked_at is not None
+    db.refresh(asha)
+    assert "google-review" in asha.tags
+    # Reverting the status removes the auto-added review tag.
+    update_google_review(
+        sale_asha.id,
+        GoogleReviewUpdate(status="pending"),
+        db=db,
+        employee=employee,
+    )
+    db.refresh(asha)
+    assert "google-review" not in asha.tags
+    # Marking done again re-applies the tag idempotently.
+    update_google_review(
+        sale_asha.id,
+        GoogleReviewUpdate(status="done", note="Left a 5-star review"),
+        db=db,
+        employee=employee,
+    )
+    db.refresh(asha)
+    assert asha.tags.count("google-review") == 1
 
     update_settings(
         MarketingSettingUpdate(google_review_link="https://g.page/r/test/review"),

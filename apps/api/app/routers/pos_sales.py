@@ -60,7 +60,12 @@ def _validate_customer(db: Session, shop_id: str, customer_id: int) -> Customer:
 
 
 def _prepare_lines(
-    db: Session, shop_id: str, employee_id: int, items, apply_stock: bool = True
+    db: Session,
+    shop_id: str,
+    employee_id: int,
+    items,
+    apply_stock: bool = True,
+    fallback_tax_percent: Decimal = Decimal("0"),
 ) -> tuple[list[dict], Decimal, int | None]:
     """Validate line items and apply stock movements.
 
@@ -76,8 +81,8 @@ def _prepare_lines(
         size = (item.size or "One Size").strip() or "One Size"
         variant_id: int | None = None
         stock_qty = 0
-        # Catalogue lines carry the product's own tax rate; custom/ad-hoc lines
-        # are untaxed.
+        # Catalogue lines default to the product's tax rate; a line-level
+        # override (or sale fallback for custom lines) is honoured.
         tax_percent = Decimal("0")
         # Tag names feed the auto-applied quantity offers (BOGO / tiers).
         tags: list[str] = []
@@ -85,6 +90,11 @@ def _prepare_lines(
         if item.product_id is None:
             name = (item.product_name or "").strip()
             unit_price = _money(item.unit_price if item.unit_price is not None else 0)
+            tax_percent = (
+                Decimal(str(item.tax_percent))
+                if item.tax_percent is not None
+                else fallback_tax_percent
+            )
         else:
             product = db.get(Product, item.product_id)
             if product is None or product.shop_id != shop_id:
@@ -111,7 +121,11 @@ def _prepare_lines(
 
             name = product.name
             variant_id = variant.id
-            tax_percent = Decimal(str(product.tax_percent or 0))
+            tax_percent = (
+                Decimal(str(item.tax_percent))
+                if item.tax_percent is not None
+                else Decimal(str(product.tax_percent or 0))
+            )
             tags = [tag.name for tag in product.tags]
             # Price basis is the MRP: variant MRP overrides product MRP, which
             # falls back to the product unit price when neither is set.
@@ -329,6 +343,7 @@ def create_pos_sale(
             employee.id,
             payload.items,
             apply_stock=not is_draft,
+            fallback_tax_percent=Decimal(str(payload.tax_percent or 0)),
         )
         tag_discount, tag_applied, _gross = _tag_discount_for(
             db, employee.shop_id, prepared
@@ -400,7 +415,7 @@ def create_pos_sale(
         db.add(
             PosSaleLine(
                 sale_id=sale.id,
-                **{k: v for k, v in line.items() if k not in ("tax_percent", "tags")},
+                **{k: v for k, v in line.items() if k not in ("tags",)},
             )
         )
 
@@ -442,6 +457,7 @@ def update_pos_sale(
             employee.id,
             payload.items,
             apply_stock=(new_status == "completed"),
+            fallback_tax_percent=Decimal(str(payload.tax_percent or 0)),
         )
         tag_discount, tag_applied, _gross = _tag_discount_for(
             db, employee.shop_id, prepared
@@ -540,13 +556,7 @@ def update_pos_sale(
 
         for line in prepared:
             sale.lines.append(
-                PosSaleLine(
-                    **{
-                        k: v
-                        for k, v in line.items()
-                        if k not in ("tax_percent", "tags")
-                    }
-                )
+                PosSaleLine(**{k: v for k, v in line.items() if k not in ("tags",)})
             )
     except HTTPException:
         db.rollback()
