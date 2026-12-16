@@ -38,6 +38,17 @@ class ProductImageOut(BaseModel):
     url: str
     alt: str = ""
     position: int = 0
+    kind: str = "gallery"
+
+
+class MediaAssetOut(BaseModel):
+    id: int
+    shop_id: str
+    url: str
+    filename: str = ""
+    content_type: str = ""
+    size_bytes: int = 0
+    alt: str = ""
 
 
 class VariantOut(BaseModel):
@@ -1251,6 +1262,7 @@ class ProductImageInput(BaseModel):
     url: Annotated[str, StringConstraints(min_length=1, max_length=1024)]
     alt: Annotated[str, StringConstraints(max_length=255)] = ""
     position: int = 0
+    kind: Literal["gallery", "size_chart"] = "gallery"
 
 
 class ProductCreate(BaseModel):

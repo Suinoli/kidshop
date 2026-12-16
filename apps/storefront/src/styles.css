@@ -751,6 +751,25 @@ select {
   margin: 0;
 }
 
+.sf-size-chart {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 14px;
+}
+
+.sf-size-chart h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.sf-size-chart img {
+  width: 100%;
+  max-width: 360px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--cream);
+}
+
 .sf-details {
   border-top: 1px solid var(--line);
   padding-top: 14px;

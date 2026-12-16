@@ -34,7 +34,9 @@ export function ProductView({ id }: { id: number }) {
   }
 
   const variant = data.variants.find((item) => item.size === size) ?? data.variants[0];
-  const image = data.images[activeImage]?.url ?? data.image ?? null;
+  const galleryImages = data.images.filter((item) => item.kind !== "size_chart");
+  const sizeChartImages = data.images.filter((item) => item.kind === "size_chart");
+  const image = galleryImages[activeImage]?.url ?? data.image ?? null;
 
   const addToCart = () => {
     if (!variant || !variant.inStock) return;
@@ -49,9 +51,9 @@ export function ProductView({ id }: { id: number }) {
         <div className="sf-pdp-image">
           {image ? <img src={image} alt={data.name} /> : <span>👗</span>}
         </div>
-        {data.images.length > 1 && (
+        {galleryImages.length > 1 && (
           <div className="sf-thumbs">
-            {data.images.map((item, index) => (
+            {galleryImages.map((item, index) => (
               <button
                 key={item.url}
                 className={index === activeImage ? "active" : ""}
@@ -134,6 +136,19 @@ export function ProductView({ id }: { id: number }) {
             View shop →
           </button>
         </div>
+
+        {sizeChartImages.length > 0 && (
+          <div className="sf-size-chart">
+            <h3>Size chart</h3>
+            {sizeChartImages.map((item) => (
+              <img
+                key={item.url}
+                src={item.url}
+                alt={item.alt || `${data.name} size chart`}
+              />
+            ))}
+          </div>
+        )}
 
         <div className="sf-details">
           {data.description && <p>{data.description}</p>}

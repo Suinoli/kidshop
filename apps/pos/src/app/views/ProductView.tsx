@@ -6,14 +6,17 @@ import {
   useDeleteTagDiscount,
   useImportProducts,
   useManagedProducts,
+  useMediaLibrary,
   usePatchManagedProduct,
   useSaveTagDiscount,
   useTagDiscounts,
   useTags,
   useUpdateManagedProduct,
+  useUploadMedia,
+  resolveMediaUrl,
 } from "@shopkid/api";
 import type { UpdateManagedProductInput } from "@shopkid/api";
-import type { ManagedProduct, TagDiscount } from "@shopkid/schemas";
+import type { ManagedProduct, MediaAsset, TagDiscount } from "@shopkid/schemas";
 import { formatINR } from "@shopkid/state";
 
 type DraftVariant = {
@@ -24,6 +27,12 @@ type DraftVariant = {
   stock: number;
   unitPrice: number;
   mrp: number;
+};
+
+type DraftImage = {
+  url: string;
+  alt: string;
+  kind: "gallery" | "size_chart";
 };
 
 type ProductDraft = {
@@ -49,6 +58,7 @@ type ProductDraft = {
   safetyInfo: string;
   status: string;
   tags: string[];
+  images: DraftImage[];
   variants: DraftVariant[];
 };
 
@@ -260,6 +270,11 @@ function emptyDraft(product: ManagedProduct): ProductDraft {
     safetyInfo: product.safetyInfo,
     status: product.status,
     tags: product.tags,
+    images: product.images.map((image) => ({
+      url: image.url,
+      alt: image.alt,
+      kind: image.kind,
+    })),
     variants: product.variants.map((variant) => ({
       id: variant.id,
       size: variant.size,
@@ -270,6 +285,157 @@ function emptyDraft(product: ManagedProduct): ProductDraft {
       mrp: variant.mrp,
     })),
   };
+}
+
+function ProductImagePicker({
+  kind,
+  title,
+  hint,
+  items,
+  library,
+  uploading,
+  onUpload,
+  onAdd,
+  onRemove,
+  onAltChange,
+}: {
+  kind: "gallery" | "size_chart";
+  title: string;
+  hint: string;
+  items: { image: DraftImage; index: number }[];
+  library: MediaAsset[];
+  uploading: boolean;
+  onUpload: (kind: "gallery" | "size_chart", files: FileList | File[]) => void;
+  onAdd: (image: DraftImage) => void;
+  onRemove: (index: number) => void;
+  onAltChange: (index: number, alt: string) => void;
+}) {
+  const [urlInput, setUrlInput] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const availableLibrary = library.filter(
+    (asset) => !items.some((item) => item.image.url === asset.url),
+  );
+
+  const addUrl = () => {
+    const url = urlInput.trim();
+    if (!url) return;
+    onAdd({ url, alt: "", kind });
+    setUrlInput("");
+  };
+
+  return (
+    <section className={`product-images-editor ${kind === "size_chart" ? "size-chart" : ""}`}>
+      <div className="panel-head">
+        <div>
+          <h3>{title}</h3>
+          <p className="muted tiny">{hint}</p>
+        </div>
+        <button
+          className="btn tiny"
+          type="button"
+          disabled={uploading}
+          onClick={() => fileRef.current?.click()}
+        >
+          {uploading ? "Uploading…" : "+ Upload"}
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          multiple
+          hidden
+          onChange={(e) => {
+            onUpload(kind, e.target.files ?? []);
+            e.target.value = "";
+          }}
+        />
+      </div>
+
+      {items.length > 0 ? (
+        <div className="product-image-grid">
+          {items.map(({ image, index }) => (
+            <div className="product-image-card" key={`${kind}-${index}-${image.url}`}>
+              <img
+                src={resolveMediaUrl(image.url) ?? image.url}
+                alt={image.alt || title}
+              />
+              <input
+                placeholder="Alt text"
+                value={image.alt}
+                onChange={(e) => onAltChange(index, e.target.value)}
+              />
+              <button
+                className="link danger"
+                type="button"
+                onClick={() => onRemove(index)}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="muted tiny pad">
+          {kind === "size_chart" ? "No size chart image yet." : "No product images yet."}
+        </p>
+      )}
+
+      <div className="inline-fields">
+        <input
+          placeholder={
+            kind === "size_chart"
+              ? "Or paste size chart image URL…"
+              : "Or paste product image URL…"
+          }
+          value={urlInput}
+          onChange={(e) => setUrlInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addUrl();
+            }
+          }}
+        />
+        <button
+          className="btn tiny"
+          type="button"
+          disabled={!urlInput.trim()}
+          onClick={addUrl}
+        >
+          Add URL
+        </button>
+      </div>
+
+      {availableLibrary.length > 0 && (
+        <label className="library-picker">
+          <span>Use from image library</span>
+          <select
+            value=""
+            onChange={(e) => {
+              const asset = availableLibrary.find(
+                (item) => String(item.id) === e.target.value,
+              );
+              if (asset) {
+                onAdd({
+                  url: asset.url,
+                  alt: asset.alt || asset.filename,
+                  kind,
+                });
+              }
+              e.target.value = "";
+            }}
+          >
+            <option value="">Choose an uploaded image…</option>
+            {availableLibrary.map((asset) => (
+              <option key={asset.id} value={asset.id}>
+                {asset.alt || asset.filename || `Image #${asset.id}`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </section>
+  );
 }
 
 export function ProductView({ shopId }: { shopId: string }) {
@@ -291,6 +457,11 @@ export function ProductView({ shopId }: { shopId: string }) {
   const total = data?.total ?? 0;
 
   const updateProduct = useUpdateManagedProduct();
+  const { data: mediaLibrary } = useMediaLibrary(shopId);
+  const uploadMedia = useUploadMedia();
+  const [uploadingKind, setUploadingKind] = useState<"gallery" | "size_chart" | null>(
+    null,
+  );
   const importProducts = useImportProducts();
   const { data: categories } = useCategories(shopId);
   const { data: tagOptions } = useTags(shopId);
@@ -371,6 +542,70 @@ export function ProductView({ shopId }: { shopId: string }) {
           }
         : current,
     );
+
+  const addImage = (image: DraftImage) =>
+    setDraft((current) =>
+      current ? { ...current, images: [...current.images, image] } : current,
+    );
+
+  const removeImage = (index: number) =>
+    setDraft((current) =>
+      current
+        ? { ...current, images: current.images.filter((_, i) => i !== index) }
+        : current,
+    );
+
+  const updateImageAlt = (index: number, alt: string) =>
+    setDraft((current) =>
+      current
+        ? {
+            ...current,
+            images: current.images.map((image, i) =>
+              i === index ? { ...image, alt } : image,
+            ),
+          }
+        : current,
+    );
+
+  const handleImageUpload = async (
+    kind: "gallery" | "size_chart",
+    files: FileList | File[] | null,
+  ) => {
+    const list = Array.from(files ?? []);
+    if (!list.length) return;
+    setSaveError("");
+    setUploadingKind(kind);
+    try {
+      const assets = await Promise.all(
+        list.map((file) =>
+          uploadMedia.mutateAsync({
+            shopId,
+            file,
+            alt: file.name.replace(/\.[^.]+$/, ""),
+          }),
+        ),
+      );
+      setDraft((current) =>
+        current
+          ? {
+              ...current,
+              images: [
+                ...current.images,
+                ...assets.map((asset) => ({
+                  url: asset.url,
+                  alt: asset.alt || asset.filename,
+                  kind,
+                })),
+              ],
+            }
+          : current,
+      );
+    } catch (error) {
+      setSaveError((error as Error).message);
+    } finally {
+      setUploadingKind(null);
+    }
+  };
 
   const toggleSelect = (id: number) =>
     setSelectedIds((current) =>
@@ -532,6 +767,11 @@ export function ProductView({ shopId }: { shopId: string }) {
       mrp: Number(draft.mrp) || 0,
       status: draft.status,
       tags: draft.tags,
+      images: draft.images.map((image) => ({
+        url: image.url,
+        alt: image.alt,
+        kind: image.kind,
+      })),
       variants: draft.variants.map((variant) => ({
         id: variant.id,
         size: variant.size.trim(),
@@ -569,6 +809,12 @@ export function ProductView({ shopId }: { shopId: string }) {
   };
 
   const report = importProducts.data;
+  const galleryImages = (draft?.images ?? [])
+    .map((image, index) => ({ image, index }))
+    .filter(({ image }) => image.kind === "gallery");
+  const sizeChartImages = (draft?.images ?? [])
+    .map((image, index) => ({ image, index }))
+    .filter(({ image }) => image.kind === "size_chart");
 
   return (
     <div className="products-view">
@@ -1202,6 +1448,85 @@ export function ProductView({ shopId }: { shopId: string }) {
               </label>
             </div>
 
+            <div className="variant-editor">
+              <div className="panel-head">
+                <h3>Variants ({draft.variants.length})</h3>
+                <button className="btn tiny" type="button" onClick={addVariant}>
+                  + Add variant
+                </button>
+              </div>
+              <div className="variant-rows">
+                {draft.variants.map((variant, index) => (
+                  <div className="variant-row" key={variant.id ?? `new-${index}`}>
+                    <label>
+                      <span>Size</span>
+                      <input
+                        value={variant.size}
+                        onChange={(e) => patchVariant(index, { size: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      <span>SKU</span>
+                      <input
+                        value={variant.sku}
+                        onChange={(e) => patchVariant(index, { sku: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      <span>Barcode</span>
+                      <input
+                        value={variant.barcode}
+                        onChange={(e) => patchVariant(index, { barcode: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      <span>Stock</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={variant.stock}
+                        onChange={(e) =>
+                          patchVariant(index, { stock: Number(e.target.value) || 0 })
+                        }
+                      />
+                    </label>
+                    <label>
+                      <span>Price ₹</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={variant.unitPrice}
+                        onChange={(e) =>
+                          patchVariant(index, { unitPrice: Number(e.target.value) || 0 })
+                        }
+                      />
+                    </label>
+                    <label>
+                      <span>MRP ₹</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={variant.mrp}
+                        onChange={(e) =>
+                          patchVariant(index, { mrp: Number(e.target.value) || 0 })
+                        }
+                      />
+                    </label>
+                    <button
+                      className="link danger"
+                      type="button"
+                      onClick={() => removeVariant(index)}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+                {!draft.variants.length && (
+                  <p className="muted tiny pad">No variants. Add one to continue.</p>
+                )}
+              </div>
+            </div>
+
             <p className="muted tiny">
               Products are <strong>POS only</strong> by default. Tick "Available online"
               to publish this product on the storefront.
@@ -1295,84 +1620,31 @@ export function ProductView({ shopId }: { shopId: string }) {
               )}
             </div>
 
-            <div className="variant-editor">
-              <div className="panel-head">
-                <h3>Variants</h3>
-                <button className="btn tiny" type="button" onClick={addVariant}>
-                  + Add variant
-                </button>
-              </div>
-              <div className="variant-rows">
-                {draft.variants.map((variant, index) => (
-                  <div className="variant-row" key={variant.id ?? `new-${index}`}>
-                    <label>
-                      <span>Size</span>
-                      <input
-                        value={variant.size}
-                        onChange={(e) => patchVariant(index, { size: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      <span>SKU</span>
-                      <input
-                        value={variant.sku}
-                        onChange={(e) => patchVariant(index, { sku: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      <span>Barcode</span>
-                      <input
-                        value={variant.barcode}
-                        onChange={(e) => patchVariant(index, { barcode: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      <span>Stock</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={variant.stock}
-                        onChange={(e) =>
-                          patchVariant(index, { stock: Number(e.target.value) || 0 })
-                        }
-                      />
-                    </label>
-                    <label>
-                      <span>Price ₹</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={variant.unitPrice}
-                        onChange={(e) =>
-                          patchVariant(index, { unitPrice: Number(e.target.value) || 0 })
-                        }
-                      />
-                    </label>
-                    <label>
-                      <span>MRP ₹</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={variant.mrp}
-                        onChange={(e) =>
-                          patchVariant(index, { mrp: Number(e.target.value) || 0 })
-                        }
-                      />
-                    </label>
-                    <button
-                      className="link danger"
-                      type="button"
-                      onClick={() => removeVariant(index)}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-                {!draft.variants.length && (
-                  <p className="muted tiny pad">No variants. Add one to continue.</p>
-                )}
-              </div>
-            </div>
+            <ProductImagePicker
+              kind="gallery"
+              title="Product images"
+              hint="Upload product photos or reuse an image already in your library."
+              items={galleryImages}
+              library={mediaLibrary ?? []}
+              uploading={uploadingKind === "gallery"}
+              onUpload={handleImageUpload}
+              onAdd={addImage}
+              onRemove={removeImage}
+              onAltChange={updateImageAlt}
+            />
+
+            <ProductImagePicker
+              kind="size_chart"
+              title="Size chart"
+              hint="Upload one size chart or reuse an image from the library across multiple products."
+              items={sizeChartImages}
+              library={mediaLibrary ?? []}
+              uploading={uploadingKind === "size_chart"}
+              onUpload={handleImageUpload}
+              onAdd={addImage}
+              onRemove={removeImage}
+              onAltChange={updateImageAlt}
+            />
 
             {saveError && <p className="notice error">{saveError}</p>}
             <div className="row-actions">

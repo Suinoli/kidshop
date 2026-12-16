@@ -29,6 +29,7 @@ class StoreVariantOut(BaseModel):
 class StoreImageOut(BaseModel):
     url: str
     alt: str = ""
+    kind: str = "gallery"
 
 
 class StoreProductSummary(BaseModel):

@@ -23,6 +23,7 @@ import type {
   LeadCreditLedger,
   LoginInput,
   ManagedProduct,
+  MediaAsset,
   PayoutInfo,
   PosSale,
   TagDiscount,
@@ -90,6 +91,9 @@ import {
   setSalesTarget,
   fetchInventoryLedger,
   importProductsFile,
+  fetchMediaLibrary,
+  uploadMediaFile,
+  deleteMediaAsset,
   updateManagedProduct,
   patchManagedProduct,
   bulkTagProducts,
@@ -174,6 +178,7 @@ export const queryKeys = {
     ["products", shopId, q, page, pageSize] as const,
   managedProducts: (shopId: string, q = "", page = 1, pageSize = 25) =>
     ["managed-products", shopId, q, page, pageSize] as const,
+  mediaLibrary: (shopId: string) => ["media-library", shopId] as const,
   customers: (shopId: string, q = "", page = 1, pageSize = 50, tag = "") =>
     ["customers", shopId, q, page, pageSize, tag] as const,
   customerTags: (shopId: string) => ["customer-tags", shopId] as const,
@@ -279,6 +284,46 @@ export function useUpdateManagedProduct(): UseMutationResult<
       queryClient.invalidateQueries({ queryKey: ["managed-products", product.shopId] });
       queryClient.invalidateQueries({ queryKey: ["products", product.shopId] });
       queryClient.invalidateQueries({ queryKey: ["products-summary", product.shopId] });
+    },
+  });
+}
+
+export function useMediaLibrary(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.mediaLibrary(shopId),
+    queryFn: () => fetchMediaLibrary(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useUploadMedia(): UseMutationResult<
+  MediaAsset,
+  Error,
+  { shopId: string; file: File; alt?: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, file, alt }) => uploadMediaFile(shopId, file, alt),
+    onSuccess: (_asset, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.mediaLibrary(variables.shopId),
+      });
+    },
+  });
+}
+
+export function useDeleteMediaAsset(): UseMutationResult<
+  void,
+  Error,
+  { shopId: string; assetId: number }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, assetId }) => deleteMediaAsset(shopId, assetId),
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.mediaLibrary(variables.shopId),
+      });
     },
   });
 }
