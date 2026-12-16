@@ -216,6 +216,12 @@ class ProductVariant(Base, TimestampMixin):
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
     # Variant-specific MRP. When null/zero the product-level MRP is used.
     mrp: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    # Variant-specific cost price. When null the product purchase price is used.
+    purchase_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 2), nullable=True
+    )
+    # Variant-specific tax rate. When null the product tax rate is used.
+    tax_percent: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
 
     product: Mapped[Product] = relationship(back_populates="variants")
 
@@ -1362,7 +1368,10 @@ class MediaAsset(Base, TimestampMixin):
     size_bytes: Mapped[int] = mapped_column(Integer, default=0)
     sha256: Mapped[str] = mapped_column(String(64), default="")
     alt: Mapped[str] = mapped_column(String(255), default="")
-    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # db | s3 (S3-compatible object storage, e.g. a Railway bucket)
+    storage_backend: Mapped[str] = mapped_column(String(16), default="db")
+    storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
 
 class ChannelListing(Base, TimestampMixin):

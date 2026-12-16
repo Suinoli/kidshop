@@ -85,6 +85,19 @@ def test_exclusive_tax_adds_tax_on_top_of_mrp(db):
     assert float(sale.total) == 242.0
 
 
+def test_variant_tax_percent_overrides_product_tax(db):
+    employee = _employee(db)
+    product = _product(db)
+    product.variants[1].tax_percent = Decimal("18")
+    db.commit()
+
+    sale = _sell(db, employee, product, "XL")
+    # Variant MRP 220 with variant tax 18% inclusive -> 220 * 18 / 118.
+    assert float(sale.subtotal) == 220.0
+    assert float(sale.tax) == 33.56
+    assert float(sale.lines[0].tax_percent) == 18.0
+
+
 def test_line_price_and_tax_percent_override(db):
     employee = _employee(db)
     product = Product(

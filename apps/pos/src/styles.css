@@ -1060,6 +1060,11 @@ input {
   padding: 0 2px;
 }
 
+.pager-nav {
+  min-width: 30px;
+  text-align: center;
+}
+
 .field-label {
   margin: 0 0 5px;
   font-size: 10.5px;
@@ -1499,7 +1504,7 @@ input {
 }
 
 .product-edit-modal {
-  width: min(960px, 100%);
+  width: min(1120px, 100%);
 }
 
 .product-form-grid {
@@ -1601,7 +1606,7 @@ input {
 
 .variant-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.2fr 80px 90px 90px auto;
+  grid-template-columns: 1.2fr 1.1fr 1.2fr 64px 76px 76px 76px 64px auto;
   gap: 8px;
   align-items: end;
 }
