@@ -277,6 +277,8 @@ def create_product(
                 barcode=variant.barcode,
                 unit_price=variant.unit_price,
                 mrp=variant.mrp,
+                purchase_price=variant.purchase_price,
+                tax_percent=variant.tax_percent,
                 stock=variant.stock,
                 raw_qty=variant.stock,
             )
@@ -376,6 +378,8 @@ def update_product(
             variant.barcode = item.barcode
             variant.unit_price = item.unit_price
             variant.mrp = item.mrp
+            variant.purchase_price = item.purchase_price
+            variant.tax_percent = item.tax_percent
             variant.stock = item.stock
             variant.raw_qty = item.stock
 

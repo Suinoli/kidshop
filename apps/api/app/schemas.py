@@ -61,6 +61,8 @@ class VariantOut(BaseModel):
     raw_qty: int
     unit_price: float
     mrp: float | None = None
+    purchase_price: float | None = None
+    tax_percent: float | None = None
 
 
 class TagOut(BaseModel):
@@ -1255,6 +1257,8 @@ class VariantInput(BaseModel):
     barcode: Annotated[str, StringConstraints(max_length=64)] | None = None
     unit_price: float = 0
     mrp: float | None = None
+    purchase_price: float | None = None
+    tax_percent: float | None = None
     stock: int = 0
 
 

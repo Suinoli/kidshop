@@ -27,6 +27,8 @@ type DraftVariant = {
   stock: number;
   unitPrice: number;
   mrp: number;
+  purchasePrice: number | null;
+  taxPercent: number | null;
 };
 
 type DraftImage = {
@@ -43,6 +45,7 @@ type ProductDraft = {
   mrp: number;
   priceWithTax: number;
   taxPercent: number;
+  purchasePrice: number;
   isOnline: boolean;
   isNotForSale: boolean;
   brand: string;
@@ -255,6 +258,7 @@ function emptyDraft(product: ManagedProduct): ProductDraft {
     mrp: product.mrp,
     priceWithTax: product.priceWithTax,
     taxPercent: product.taxPercent,
+    purchasePrice: product.purchasePrice,
     isOnline: product.isOnline,
     isNotForSale: product.isNotForSale,
     brand: product.brand,
@@ -283,6 +287,8 @@ function emptyDraft(product: ManagedProduct): ProductDraft {
       stock: variant.stock,
       unitPrice: variant.unitPrice,
       mrp: variant.mrp,
+      purchasePrice: variant.purchasePrice ?? null,
+      taxPercent: variant.taxPercent ?? null,
     })),
   };
 }
@@ -527,6 +533,8 @@ export function ProductView({ shopId }: { shopId: string }) {
                 stock: 0,
                 unitPrice: current.unitPrice,
                 mrp: current.mrp,
+                purchasePrice: null,
+                taxPercent: null,
               },
             ],
           }
@@ -780,6 +788,10 @@ export function ProductView({ shopId }: { shopId: string }) {
         stock: Math.max(0, Math.round(variant.stock)),
         unitPrice: Number(variant.unitPrice) || 0,
         mrp: Number(variant.mrp) || 0,
+        purchasePrice:
+          variant.purchasePrice === null ? null : Number(variant.purchasePrice) || 0,
+        taxPercent:
+          variant.taxPercent === null ? null : Number(variant.taxPercent) || 0,
       })),
     };
     updateProduct.mutate(
@@ -1432,6 +1444,17 @@ export function ProductView({ shopId }: { shopId: string }) {
                 />
               </label>
               <label>
+                <span>Purchase price ₹ (cost)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={draft.purchasePrice}
+                  onChange={(e) =>
+                    patchDraft({ purchasePrice: Number(e.target.value) || 0 })
+                  }
+                />
+              </label>
+              <label>
                 <span>Safety info</span>
                 <input
                   value={draft.safetyInfo}
@@ -1509,6 +1532,42 @@ export function ProductView({ shopId }: { shopId: string }) {
                         value={variant.mrp}
                         onChange={(e) =>
                           patchVariant(index, { mrp: Number(e.target.value) || 0 })
+                        }
+                      />
+                    </label>
+                    <label title="Blank inherits the product purchase price">
+                      <span>Cost ₹</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={variant.purchasePrice ?? ""}
+                        placeholder={String(draft.purchasePrice)}
+                        onChange={(e) =>
+                          patchVariant(index, {
+                            purchasePrice:
+                              e.target.value === ""
+                                ? null
+                                : Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                    </label>
+                    <label title="Blank inherits the product tax %">
+                      <span>Tax %</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.1"
+                        value={variant.taxPercent ?? ""}
+                        placeholder={String(draft.taxPercent)}
+                        onChange={(e) =>
+                          patchVariant(index, {
+                            taxPercent:
+                              e.target.value === ""
+                                ? null
+                                : Number(e.target.value) || 0,
+                          })
                         }
                       />
                     </label>

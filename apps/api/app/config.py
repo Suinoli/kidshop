@@ -22,6 +22,15 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:4200,http://localhost:4300"
     # Optional regex to allow dynamic origins (e.g. Vercel preview URLs).
     cors_origin_regex: str = ""
+    # Media uploads: use the database by default. When S3_BUCKET and the
+    # S3-compatible credentials below are set (Railway bucket, AWS S3, R2, ...)
+    # new uploads are stored in object storage instead.
+    s3_bucket: str = ""
+    s3_endpoint_url: str = ""
+    s3_region: str = ""
+    s3_access_key_id: str = ""
+    s3_secret_access_key: str = ""
+    s3_url_style: str = "path"
 
     @field_validator("database_url")
     @classmethod
