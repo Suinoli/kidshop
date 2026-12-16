@@ -125,6 +125,8 @@ interface ApiVariant {
   raw_qty: number;
   unit_price: number;
   mrp: number | null;
+  purchase_price?: number | null;
+  tax_percent?: number | null;
 }
 
 interface ApiProduct {
@@ -492,6 +494,8 @@ export interface ManagedVariantInput {
   stock: number;
   unitPrice: number;
   mrp: number;
+  purchasePrice?: number | null;
+  taxPercent?: number | null;
 }
 
 export interface ManagedImageInput {
@@ -508,6 +512,7 @@ export interface UpdateManagedProductInput {
   mrp: number;
   priceWithTax: number;
   taxPercent: number;
+  purchasePrice: number;
   isOnline: boolean;
   isNotForSale: boolean;
   brand: string;
@@ -581,6 +586,8 @@ function mapManagedProduct(product: ApiProduct): ManagedProduct {
       stock: variant.stock,
       unitPrice: variant.unit_price,
       mrp: variant.mrp ?? 0,
+      purchasePrice: variant.purchase_price ?? null,
+      taxPercent: variant.tax_percent ?? null,
     })),
   });
 }
@@ -617,6 +624,7 @@ export async function updateManagedProduct(
       mrp: input.mrp,
       price_with_tax: input.priceWithTax,
       tax_percent: input.taxPercent,
+      purchase_price: input.purchasePrice,
       is_online: input.isOnline,
       is_not_for_sale: input.isNotForSale,
       brand: input.brand,
@@ -646,6 +654,8 @@ export async function updateManagedProduct(
         stock: variant.stock,
         unit_price: variant.unitPrice,
         mrp: variant.mrp,
+        purchase_price: variant.purchasePrice ?? null,
+        tax_percent: variant.taxPercent ?? null,
       })),
     }),
   });

@@ -53,9 +53,18 @@ def test_update_product_edits_existing_and_adds_variant(db):
                     sku="NEW-SKU",
                     barcode="NEW-BARCODE",
                     unit_price=120,
+                    purchase_price=80,
+                    tax_percent=12,
                     stock=7,
                 ),
-                VariantInput(size="6Y", sku="SIX", unit_price=130, stock=2),
+                VariantInput(
+                    size="6Y",
+                    sku="SIX",
+                    unit_price=130,
+                    purchase_price=90,
+                    tax_percent=5,
+                    stock=2,
+                ),
             ],
         ),
         db=db,
@@ -74,6 +83,10 @@ def test_update_product_edits_existing_and_adds_variant(db):
     assert variants["5Y"].stock == 7
     assert variants["5Y"].sku == "NEW-SKU"
     assert float(variants["5Y"].unit_price) == 120.0
+    assert float(variants["5Y"].purchase_price) == 80.0
+    assert float(variants["5Y"].tax_percent) == 12.0
+    assert float(variants["6Y"].purchase_price) == 90.0
+    assert float(variants["6Y"].tax_percent) == 5.0
     assert variants["6Y"].stock == 2
 
 

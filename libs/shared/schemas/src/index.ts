@@ -96,6 +96,8 @@ export const ManagedVariantSchema = z.object({
   stock: z.number().int(),
   unitPrice: z.number(),
   mrp: z.number().default(0),
+  purchasePrice: z.number().nullable().optional(),
+  taxPercent: z.number().nullable().optional(),
 });
 export type ManagedVariant = z.infer<typeof ManagedVariantSchema>;
 

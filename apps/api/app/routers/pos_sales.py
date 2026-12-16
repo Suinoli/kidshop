@@ -121,10 +121,15 @@ def _prepare_lines(
 
             name = product.name
             variant_id = variant.id
+            effective_tax = (
+                variant.tax_percent
+                if variant.tax_percent is not None
+                else product.tax_percent
+            )
             tax_percent = (
                 Decimal(str(item.tax_percent))
                 if item.tax_percent is not None
-                else Decimal(str(product.tax_percent or 0))
+                else Decimal(str(effective_tax or 0))
             )
             tags = [tag.name for tag in product.tags]
             # Price basis is the MRP: variant MRP overrides product MRP, which
