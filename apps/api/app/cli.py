@@ -5,7 +5,7 @@ from pathlib import Path
 from app.db import SessionLocal, engine
 from app.models import Base
 from app.seed import seed_database
-from app.services import import_customers, import_leads, import_products
+from app.services import import_customers, import_leads, import_products, import_sales
 from app.services.import_platform_leads import import_platform_leads
 
 
@@ -39,6 +39,29 @@ def run_import(
     print(json.dumps(report.model_dump(), indent=2, default=str))
 
 
+def import_sales_files(
+    sales_path: str,
+    items_path: str,
+    shop_id: str,
+    dry_run: bool,
+    batch_size: int | None,
+) -> None:
+    sales_content = Path(sales_path).read_text(encoding="utf-8-sig")
+    items_content = Path(items_path).read_text(encoding="utf-8-sig")
+    filename = f"{Path(sales_path).name} + {Path(items_path).name}"
+    with SessionLocal() as db:
+        report = import_sales(
+            db,
+            sales_content,
+            items_content,
+            shop_id,
+            filename,
+            dry_run,
+            batch_size=batch_size,
+        )
+    print(json.dumps(report.model_dump(), indent=2, default=str))
+
+
 def import_platform(path: str, dry_run: bool) -> None:
     content = Path(path).read_text(encoding="utf-8-sig")
     with SessionLocal() as db:
@@ -66,6 +89,21 @@ def main() -> None:
         )
 
     p = sub.add_parser(
+        "import-sales",
+        help="Import historical sales CSV plus sale-items CSV for Rebuy Radar",
+    )
+    p.add_argument("sales_path")
+    p.add_argument("items_path")
+    p.add_argument("--shop", default="s1")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument(
+        "--batch-size",
+        type=int,
+        default=500,
+        help="Commit every N rows (0 = one transaction). Use ~500 for remote DBs.",
+    )
+
+    p = sub.add_parser(
         "import-platform-leads",
         help="Import the global platform-lead marketplace catalog from CSV",
     )
@@ -84,6 +122,14 @@ def main() -> None:
         run_import("customers", args.path, args.shop, args.dry_run, args.batch_size)
     elif args.command == "import-leads":
         run_import("leads", args.path, args.shop, args.dry_run, args.batch_size)
+    elif args.command == "import-sales":
+        import_sales_files(
+            args.sales_path,
+            args.items_path,
+            args.shop,
+            args.dry_run,
+            args.batch_size,
+        )
     elif args.command == "import-platform-leads":
         import_platform(args.path, args.dry_run)
 

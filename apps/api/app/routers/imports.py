@@ -6,7 +6,7 @@ from app.db import get_db
 from app.deps import get_current_employee
 from app.models import Employee, ImportBatch
 from app.schemas import ImportBatchOut, ImportReport
-from app.services import import_customers, import_leads, import_products
+from app.services import import_customers, import_leads, import_products, import_sales
 
 router = APIRouter(prefix="/imports", tags=["imports"])
 
@@ -61,6 +61,35 @@ def upload_leads(
     content = _decode(file)
     try:
         return import_leads(db, content, shop_id, file.filename or "", dry_run)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/sales", response_model=ImportReport)
+def upload_sales(
+    sales_file: UploadFile = File(...),
+    items_file: UploadFile = File(...),
+    shop_id: str = Query("s1"),
+    dry_run: bool = Query(False),
+    db: Session = Depends(get_db),
+    employee: Employee = Depends(get_current_employee),
+):
+    if employee.shop_id != shop_id:
+        raise HTTPException(
+            status_code=403, detail="Cannot import sales for another shop"
+        )
+    sales_content = _decode(sales_file)
+    items_content = _decode(items_file)
+    try:
+        return import_sales(
+            db,
+            sales_content,
+            items_content,
+            shop_id,
+            f"{sales_file.filename or ''} + {items_file.filename or ''}".strip(" + "),
+            dry_run,
+            employee_id=employee.id,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

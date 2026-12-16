@@ -1507,6 +1507,19 @@ input {
   width: min(1120px, 100%);
 }
 
+/* Keep the variant rows immediately visible when the edit modal opens. */
+.product-edit-modal > * {
+  flex-shrink: 0;
+}
+
+.product-edit-modal .modal-head {
+  order: -2;
+}
+
+.product-edit-modal .variant-editor {
+  order: -1;
+}
+
 .product-form-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
