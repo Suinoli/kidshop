@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Table,
@@ -1335,8 +1336,33 @@ class ProductImage(Base, TimestampMixin):
     url: Mapped[str] = mapped_column(String(1024), nullable=False)
     alt: Mapped[str] = mapped_column(String(255), default="")
     position: Mapped[int] = mapped_column(Integer, default=0)
+    # gallery | size_chart
+    kind: Mapped[str] = mapped_column(String(16), default="gallery")
 
     product: Mapped[Product] = relationship(back_populates="images")
+
+
+class MediaAsset(Base, TimestampMixin):
+    """Shop-level reusable image library.
+
+    Assets are stored in the database so an uploaded image (for example a size
+    chart) can be attached to many products without depending on an ephemeral
+    server filesystem.
+    """
+
+    __tablename__ = "media_assets"
+    __table_args__ = (Index("ix_media_assets_shop_sha", "shop_id", "sha256"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    content_type: Mapped[str] = mapped_column(String(64), default="image/jpeg")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    alt: Mapped[str] = mapped_column(String(255), default="")
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
 
 
 class ChannelListing(Base, TimestampMixin):

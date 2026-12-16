@@ -1601,13 +1601,99 @@ input {
 
 .variant-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.2fr 80px 90px auto;
+  grid-template-columns: 1fr 1fr 1.2fr 80px 90px 90px auto;
   gap: 8px;
   align-items: end;
 }
 
 .variant-row input {
   width: 100%;
+}
+
+.product-images-editor {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.product-images-editor.size-chart {
+  background: var(--cream);
+}
+
+.product-images-editor .panel-head {
+  padding: 0;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.product-images-editor h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.product-images-editor .panel-head p {
+  margin: 2px 0 0;
+}
+
+.product-image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.product-image-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.product-image-card img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 7px;
+  background: var(--cream);
+}
+
+.product-image-card input {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 6px;
+  font-size: 11px;
+  width: 100%;
+}
+
+.product-image-card .link {
+  align-self: flex-end;
+  font-size: 11px;
+}
+
+.product-images-editor .inline-fields input {
+  flex: 1;
+  width: auto;
+}
+
+.library-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.library-picker select {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+  background: #fff;
 }
 
 /* Team performance */

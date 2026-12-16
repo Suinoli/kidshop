@@ -99,6 +99,24 @@ export const ManagedVariantSchema = z.object({
 });
 export type ManagedVariant = z.infer<typeof ManagedVariantSchema>;
 
+export const ManagedProductImageSchema = z.object({
+  url: z.string(),
+  alt: z.string().default(""),
+  kind: z.enum(["gallery", "size_chart"]).default("gallery"),
+});
+export type ManagedProductImage = z.infer<typeof ManagedProductImageSchema>;
+
+export const MediaAssetSchema = z.object({
+  id: z.number(),
+  shopId: z.string(),
+  url: z.string(),
+  filename: z.string().default(""),
+  contentType: z.string().default(""),
+  sizeBytes: z.number().default(0),
+  alt: z.string().default(""),
+});
+export type MediaAsset = z.infer<typeof MediaAssetSchema>;
+
 export const ManagedProductSchema = z.object({
   id: z.number(),
   shopId: z.string(),
@@ -126,6 +144,7 @@ export const ManagedProductSchema = z.object({
   safetyInfo: z.string().default(""),
   moderationState: z.string().default("approved"),
   tags: z.array(z.string()).default([]),
+  images: z.array(ManagedProductImageSchema).default([]),
   variants: z.array(ManagedVariantSchema).default([]),
 });
 export type ManagedProduct = z.infer<typeof ManagedProductSchema>;

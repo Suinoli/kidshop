@@ -1,5 +1,6 @@
 /** Public storefront (E-commerce) API client — Phase E1. */
 import { apiRequest } from "./http";
+import { resolveMediaUrl } from "./client";
 
 export interface StoreShop {
   id: string;
@@ -20,6 +21,7 @@ export interface StoreVariant {
 export interface StoreImage {
   url: string;
   alt: string;
+  kind: "gallery" | "size_chart";
 }
 
 export interface StoreProductSummary {
@@ -142,7 +144,7 @@ interface ApiStoreProduct {
     available: number;
     in_stock: boolean;
   }[];
-  images?: { url: string; alt: string }[];
+  images?: { url: string; alt: string; kind?: string }[];
   related?: ApiStoreProduct[];
 }
 interface ApiStorePage {
@@ -193,7 +195,7 @@ function mapProduct(product: ApiStoreProduct): StoreProductSummary {
     price: product.price,
     priceWithTax: product.price_with_tax,
     discountPercent: product.discount_percent,
-    image: product.image,
+    image: resolveMediaUrl(product.image),
     sizes: product.sizes ?? [],
     tags: product.tags ?? [],
     inStock: product.in_stock,
@@ -220,8 +222,9 @@ function mapDetail(product: ApiStoreProduct): StoreProductDetail {
       inStock: variant.in_stock,
     })),
     images: (product.images ?? []).map((image) => ({
-      url: image.url,
+      url: resolveMediaUrl(image.url) ?? image.url,
       alt: image.alt,
+      kind: image.kind === "size_chart" ? "size_chart" : "gallery",
     })),
     related: (product.related ?? []).map(mapProduct),
   };

@@ -21,6 +21,7 @@ from app.routers import (
     lead_wallet,
     leads,
     marketing,
+    media,
     ops,
     platform_leads,
     pos_returns,
@@ -91,6 +92,7 @@ app.add_middleware(
 api_prefix = "/api/v1"
 app.include_router(shops.router, prefix=api_prefix)
 app.include_router(products.router, prefix=api_prefix)
+app.include_router(media.router, prefix=api_prefix)
 app.include_router(customers.router, prefix=api_prefix)
 app.include_router(leads.router, prefix=api_prefix)
 app.include_router(segments.router, prefix=api_prefix)
