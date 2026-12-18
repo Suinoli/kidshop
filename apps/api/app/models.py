@@ -855,6 +855,43 @@ class PosSaleLine(Base):
     sale: Mapped[PosSale] = relationship(back_populates="lines")
 
 
+class Purchase(Base, TimestampMixin):
+    """A vendor purchase recorded against the shop.
+
+    Categories: ``store`` (stock/shop supplies), ``assets`` (equipment/fixtures)
+    and ``miscellaneous``. Status lifecycle is kept simple so purchases can be
+    recorded as drafts, marked pending/paid, or cancelled.
+    """
+
+    __tablename__ = "purchases"
+    __table_args__ = (
+        Index("ix_purchases_shop_date", "shop_id", "purchase_date"),
+        Index("ix_purchases_shop_status", "shop_id", "status"),
+        Index("ix_purchases_shop_category", "shop_id", "category"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    reference: Mapped[str] = mapped_column(String(24), unique=True, nullable=False)
+    shop_id: Mapped[str] = mapped_column(
+        ForeignKey("shops.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    vendor_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    vendor_phone: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    # store | assets | miscellaneous
+    category: Mapped[str] = mapped_column(String(24), default="store", index=True)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    bill_number: Mapped[str] = mapped_column(String(64), default="")
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    # paid | pending | cancelled | draft
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    purchase_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    payment_method: Mapped[str] = mapped_column(String(24), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by_employee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+
+
 class SalesTarget(Base, TimestampMixin):
     """Monthly revenue target for a salesperson (one row per employee/month)."""
 

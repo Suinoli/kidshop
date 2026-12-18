@@ -137,6 +137,42 @@ def test_line_price_and_tax_percent_override(db):
     assert float(sale.lines[0].tax_percent) == 18.0
 
 
+def test_variant_unit_price_is_used_when_no_mrp_exists(db):
+    employee = _employee(db)
+    product = Product(
+        shop_id="s1",
+        name="Legacy Imported Set",
+        category="Sets",
+        unit_price=Decimal("200"),
+        mrp=None,
+        tax_percent=Decimal("0"),
+        status="active",
+    )
+    product.variants.append(
+        ProductVariant(size="S", stock=5, raw_qty=5, unit_price=Decimal("100"))
+    )
+    product.variants.append(
+        ProductVariant(size="XL", stock=5, raw_qty=5, unit_price=Decimal("200"))
+    )
+    db.add(product)
+    db.commit()
+    db.refresh(product)
+
+    small = create_pos_sale(
+        PosSaleCreate(items=[{"product_id": product.id, "size": "S", "qty": 1}]),
+        db=db,
+        employee=employee,
+    )
+    large = create_pos_sale(
+        PosSaleCreate(items=[{"product_id": product.id, "size": "XL", "qty": 1}]),
+        db=db,
+        employee=employee,
+    )
+
+    assert float(small.subtotal) == 100.0
+    assert float(large.subtotal) == 200.0
+
+
 def test_custom_line_uses_fallback_tax_percent(db):
     employee = _employee(db)
     product = _product(db)

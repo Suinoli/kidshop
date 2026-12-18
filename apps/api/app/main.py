@@ -28,6 +28,7 @@ from app.routers import (
     pos_sales,
     pos_settings,
     products,
+    purchases,
     promotions,
     rebuy,
     segments,
@@ -104,6 +105,7 @@ app.include_router(assisted_orders.router, prefix=api_prefix)
 app.include_router(pos_sales.router, prefix=api_prefix)
 app.include_router(pos_returns.router, prefix=api_prefix)
 app.include_router(pos_settings.router, prefix=api_prefix)
+app.include_router(purchases.router, prefix=api_prefix)
 app.include_router(storefront.router, prefix=api_prefix)
 app.include_router(promotions.router, prefix=api_prefix)
 app.include_router(catalog_meta.categories_router, prefix=api_prefix)
