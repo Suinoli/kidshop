@@ -8,6 +8,9 @@ import {
   ManagedProductSchema,
   MediaAssetSchema,
   PosSaleSchema,
+  PurchaseSchema,
+  PurchasePageSchema,
+  PurchaseSummarySchema,
   ProductSchema,
   TagDiscountSchema,
   BulkTagResultSchema,
@@ -54,6 +57,12 @@ import {
   type ManagedProductImage,
   type MediaAsset,
   type PosSale,
+  type Purchase,
+  type PurchaseCategory,
+  type PurchaseInput,
+  type PurchasePage,
+  type PurchaseStatus,
+  type PurchaseSummary,
   type Product,
   type TagDiscount,
   type BulkTagResult,
@@ -365,7 +374,9 @@ function mapProduct(product: ApiProduct): Product {
   const sizes = variants.map((v) => v.size).filter(Boolean);
   const stock = variants.reduce((total, v) => total + Math.max(v.stock, 0), 0);
   const category = product.category || "misc";
-  // The POS sells at MRP; fall back to the unit price when no MRP is set.
+  // The POS sells at MRP; fall back to the product MRP, then the variant's own
+  // unit price, then the product unit price. Legacy imports store size-specific
+  // prices on variants while leaving the product-level MRP empty.
   const productMrp = product.mrp && product.mrp > 0 ? product.mrp : product.unit_price;
   return ProductSchema.parse({
     id: String(product.id),
@@ -377,12 +388,22 @@ function mapProduct(product: ApiProduct): Product {
     taxPercent: product.tax_percent ?? 0,
     stock,
     sizes: sizes.length ? sizes : ["One Size"],
-    variants: variants.map((v) => ({
-      size: v.size,
-      stock: Math.max(v.stock, 0),
-      barcode: v.barcode,
-      mrp: v.mrp && v.mrp > 0 ? v.mrp : productMrp,
-    })),
+    variants: variants.map((v) => {
+      const variantPrice =
+        v.mrp && v.mrp > 0
+          ? v.mrp
+          : product.mrp && product.mrp > 0
+            ? product.mrp
+            : v.unit_price && v.unit_price > 0
+              ? v.unit_price
+              : product.unit_price;
+      return {
+        size: v.size,
+        stock: Math.max(v.stock, 0),
+        barcode: v.barcode,
+        mrp: variantPrice,
+      };
+    }),
     tags: (product.tags ?? []).map((tag) => tag.name),
     emoji: EMOJI_BY_CATEGORY[category] ?? "👕",
   });
@@ -2212,6 +2233,143 @@ export async function updatePosSale(
     body: JSON.stringify(posSaleBody(input)),
   });
   return mapPosSale(sale);
+}
+
+interface ApiPurchase {
+  id: number;
+  reference: string;
+  shop_id: string;
+  vendor_name: string;
+  vendor_phone: string | null;
+  category: string;
+  description: string;
+  bill_number: string;
+  amount: number;
+  status: string;
+  purchase_date: string | null;
+  payment_method: string;
+  notes: string;
+  created_by_employee_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapPurchase(purchase: ApiPurchase): Purchase {
+  return PurchaseSchema.parse({
+    id: String(purchase.id),
+    reference: purchase.reference,
+    shopId: purchase.shop_id,
+    vendorName: purchase.vendor_name,
+    vendorPhone: purchase.vendor_phone,
+    category: purchase.category,
+    description: purchase.description ?? "",
+    billNumber: purchase.bill_number ?? "",
+    amount: purchase.amount,
+    status: purchase.status,
+    purchaseDate: purchase.purchase_date,
+    paymentMethod: purchase.payment_method ?? "",
+    notes: purchase.notes ?? "",
+    createdByEmployeeId:
+      purchase.created_by_employee_id === null ||
+      purchase.created_by_employee_id === undefined
+        ? null
+        : String(purchase.created_by_employee_id),
+    createdAt: purchase.created_at,
+    updatedAt: purchase.updated_at,
+  });
+}
+
+function purchaseBody(input: PurchaseInput) {
+  return {
+    vendor_name: input.vendorName,
+    vendor_phone: input.vendorPhone,
+    category: input.category,
+    description: input.description ?? "",
+    bill_number: input.billNumber ?? "",
+    amount: input.amount,
+    status: input.status,
+    purchase_date: input.purchaseDate || undefined,
+    payment_method: input.paymentMethod ?? "",
+    notes: input.notes ?? "",
+  };
+}
+
+export async function fetchPurchases(
+  shopId: string,
+  q = "",
+  status: PurchaseStatus | "" = "",
+  category: PurchaseCategory | "" = "",
+  page = 1,
+  pageSize = 25,
+): Promise<PurchasePage> {
+  const params = new URLSearchParams({
+    shop_id: shopId,
+    limit: String(pageSize),
+    offset: String((page - 1) * pageSize),
+  });
+  if (q.trim()) params.set("q", q.trim());
+  if (status) params.set("status", status);
+  if (category) params.set("category", category);
+  const response = await apiRequest<
+    { items: ApiPurchase[]; total: number; limit: number; offset: number; total_value?: number }
+  >(`/purchases?${params.toString()}`);
+  return PurchasePageSchema.parse({
+    items: response.items.map(mapPurchase),
+    total: response.total,
+    limit: response.limit,
+    offset: response.offset,
+    totalValue: response.total_value ?? 0,
+  });
+}
+
+export async function fetchPurchaseSummary(
+  shopId: string,
+): Promise<PurchaseSummary> {
+  const summary = await apiRequest<{
+    total: number;
+    total_value?: number;
+    paid_value?: number;
+    pending_value?: number;
+    drafts_value?: number;
+    paid_count?: number;
+    pending_count?: number;
+    draft_count?: number;
+    cancelled_count?: number;
+  }>(`/purchases/summary?shop_id=${encodeURIComponent(shopId)}`);
+  return PurchaseSummarySchema.parse({
+    total: summary.total ?? 0,
+    totalValue: summary.total_value ?? 0,
+    paidValue: summary.paid_value ?? 0,
+    pendingValue: summary.pending_value ?? 0,
+    draftsValue: summary.drafts_value ?? 0,
+    paidCount: summary.paid_count ?? 0,
+    pendingCount: summary.pending_count ?? 0,
+    draftCount: summary.draft_count ?? 0,
+    cancelledCount: summary.cancelled_count ?? 0,
+  });
+}
+
+export async function createPurchase(
+  shopId: string,
+  input: PurchaseInput,
+): Promise<Purchase> {
+  const purchase = await apiRequest<ApiPurchase>(
+    `/purchases?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "POST", body: JSON.stringify(purchaseBody(input)) },
+  );
+  return mapPurchase(purchase);
+}
+
+export async function updatePurchase(
+  shopId: string,
+  purchaseId: string,
+  input: PurchaseInput,
+): Promise<Purchase> {
+  const purchase = await apiRequest<ApiPurchase>(
+    `/purchases/${purchaseId}?shop_id=${encodeURIComponent(shopId)}`,
+    { method: "PUT", body: JSON.stringify(purchaseBody(input)) },
+  );
+  return mapPurchase(purchase);
 }
 
 export async function updateCustomer(

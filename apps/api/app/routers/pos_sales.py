@@ -139,6 +139,10 @@ def _prepare_lines(
                 default_price = variant.mrp
             elif product.mrp is not None and product.mrp > 0:
                 default_price = product.mrp
+            elif variant.unit_price is not None and variant.unit_price > 0:
+                # Legacy imports keep size-specific prices on variants while
+                # the product-level MRP stays empty.
+                default_price = variant.unit_price
             unit_price = (
                 _money(item.unit_price)
                 if item.unit_price is not None

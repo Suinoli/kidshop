@@ -34,9 +34,13 @@ import { buildInvoiceText, emailUrl, smsUrl, whatsappUrl } from "../lib/invoice"
 function ProductCard({ product }: { product: Product }) {
   const [size, setSize] = useState(product.sizes[0]);
   const addItem = useCartStore((s) => s.addItem);
+  const variantFor = (value: string) =>
+    product.variants.find((v) => v.size === value);
   const stockFor = (value: string) =>
-    product.variants.find((v) => v.size === value)?.stock ?? product.stock;
+    variantFor(value)?.stock ?? product.stock;
   const available = stockFor(size);
+  const selectedPrice =
+    variantFor(size)?.mrp ?? product.mrp ?? product.price;
   const totalOut = product.stock <= 0;
 
   return (
@@ -45,7 +49,7 @@ function ProductCard({ product }: { product: Product }) {
       <div className="product-body">
         <p className="product-name">{product.name}</p>
         <p className="product-meta">
-          {formatINR(product.price)} ·{" "}
+          {formatINR(selectedPrice)} ·{" "}
           <span className={available <= 0 ? "stock-out" : "stock-ok"}>
             {available <= 0 ? `Out of stock (${size})` : `${available} in ${size}`}
           </span>

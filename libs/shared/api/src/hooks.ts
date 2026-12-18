@@ -26,6 +26,11 @@ import type {
   MediaAsset,
   PayoutInfo,
   PosSale,
+  Purchase,
+  PurchaseCategory,
+  PurchaseInput,
+  PurchaseStatus,
+  PurchaseSummary,
   TagDiscount,
   MarketingConnection,
   MarketingSetting,
@@ -85,6 +90,10 @@ import {
   createTag,
   fetchPosReturns,
   fetchPosSales,
+  fetchPurchases,
+  fetchPurchaseSummary,
+  createPurchase,
+  updatePurchase,
   fetchPosSettings,
   createPosReturn,
   updatePosSettings,
@@ -230,6 +239,15 @@ export const queryKeys = {
     pageSize = 25,
     status = "completed",
   ) => ["pos-sales", shopId, from, to, page, pageSize, status] as const,
+  purchases: (
+    shopId: string,
+    q = "",
+    status = "",
+    category = "",
+    page = 1,
+    pageSize = 25,
+  ) => ["purchases", shopId, q, status, category, page, pageSize] as const,
+  purchaseSummary: (shopId: string) => ["purchases-summary", shopId] as const,
   teamSummary: (shopId: string, period: string) =>
     ["team-summary", shopId, period] as const,
   posSettings: (shopId: string) => ["pos-settings", shopId] as const,
@@ -626,6 +644,69 @@ export function usePosSales(
     queryKey: queryKeys.posSales(shopId, from, to, page, pageSize, status),
     queryFn: () => fetchPosSales(shopId, from, to, page, pageSize, status),
     enabled: Boolean(shopId),
+  });
+}
+
+export function usePurchases(
+  shopId: string,
+  q = "",
+  status: PurchaseStatus | "" = "",
+  category: PurchaseCategory | "" = "",
+  page = 1,
+  pageSize = 25,
+) {
+  return useQuery({
+    queryKey: queryKeys.purchases(shopId, q, status, category, page, pageSize),
+    queryFn: () =>
+      fetchPurchases(shopId, q, status, category, page, pageSize),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function usePurchaseSummary(shopId: string) {
+  return useQuery({
+    queryKey: queryKeys.purchaseSummary(shopId),
+    queryFn: () => fetchPurchaseSummary(shopId),
+    enabled: Boolean(shopId),
+  });
+}
+
+export function useCreatePurchase(): UseMutationResult<
+  Purchase,
+  Error,
+  { shopId: string; input: PurchaseInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, input }) => createPurchase(shopId, input),
+    onSuccess: (_purchase, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["purchases", variables.shopId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["purchases-summary", variables.shopId],
+      });
+    },
+  });
+}
+
+export function useUpdatePurchase(): UseMutationResult<
+  Purchase,
+  Error,
+  { shopId: string; purchaseId: string; input: PurchaseInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, purchaseId, input }) =>
+      updatePurchase(shopId, purchaseId, input),
+    onSuccess: (_purchase, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["purchases", variables.shopId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["purchases-summary", variables.shopId],
+      });
+    },
   });
 }
 

@@ -1456,6 +1456,73 @@ class AvailabilityOut(BaseModel):
     available: int
 
 
+# --- Purchases --------------------------------------------------------------
+
+PurchaseCategory = Literal["store", "assets", "miscellaneous"]
+PurchaseStatus = Literal["paid", "pending", "cancelled", "draft"]
+
+
+class PurchaseIn(BaseModel):
+    vendor_name: str = Field(min_length=1, max_length=160)
+    vendor_phone: str | None = Field(default=None, max_length=24)
+    category: PurchaseCategory = "store"
+    description: str = Field(default="", max_length=255)
+    bill_number: str = Field(default="", max_length=64)
+    amount: float = Field(default=0, ge=0)
+    status: PurchaseStatus = "draft"
+    purchase_date: date | None = None
+    payment_method: str = Field(default="", max_length=24)
+    notes: str = ""
+
+    @field_validator("vendor_name")
+    @classmethod
+    def _vendor_required(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Vendor name is required")
+        return cleaned
+
+
+class PurchaseOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    reference: str
+    shop_id: str
+    vendor_name: str
+    vendor_phone: str | None = None
+    category: str
+    description: str = ""
+    bill_number: str = ""
+    amount: float
+    status: str
+    purchase_date: date | None = None
+    payment_method: str = ""
+    notes: str = ""
+    created_by_employee_id: int | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class PurchasePage(BaseModel):
+    items: list[PurchaseOut]
+    total: int
+    limit: int
+    offset: int
+    total_value: float = 0
+
+
+class PurchaseSummaryOut(BaseModel):
+    total: int = 0
+    total_value: float = 0
+    paid_value: float = 0
+    pending_value: float = 0
+    drafts_value: float = 0
+    paid_count: int = 0
+    pending_count: int = 0
+    draft_count: int = 0
+    cancelled_count: int = 0
+
+
 class ReceiveIn(BaseModel):
     variant_id: int
     location_id: int
