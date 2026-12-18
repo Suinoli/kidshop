@@ -9,6 +9,7 @@ import { MarketingView } from "./views/MarketingView";
 import { AssistedOrdersView } from "./views/AssistedOrdersView";
 import { LoginView } from "./views/LoginView";
 import { ProductView } from "./views/ProductView";
+import { PurchasesView } from "./views/PurchasesView";
 import { SalesView } from "./views/SalesView";
 import { SettingsView } from "./views/SettingsView";
 
@@ -19,6 +20,7 @@ type Tab =
   | "marketing"
   | "cross-store"
   | "sales"
+  | "purchases"
   | "products"
   | "assisted"
   | "settings";
@@ -26,6 +28,7 @@ type Tab =
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "billing", label: "Billing", icon: "🧾" },
   { key: "sales", label: "Orders", icon: "📋" },
+  { key: "purchases", label: "Purchases", icon: "🛒" },
   { key: "products", label: "Products", icon: "👕" },
   { key: "crm", label: "CRM", icon: "👥" },
   { key: "leads", label: "Leads", icon: "🎯" },
@@ -50,6 +53,11 @@ export default function App() {
   const canManageProducts = Boolean(
     session?.employee.permissions.includes("products.manage"),
   );
+  const canManagePurchases = Boolean(
+    session?.employee.permissions.some((permission) =>
+      ["inventory.manage", "orders.manage"].includes(permission),
+    ),
+  );
   const canManageSettings = Boolean(
     session?.employee.permissions.includes("settings.manage"),
   );
@@ -60,9 +68,10 @@ export default function App() {
 
   useEffect(() => {
     if (tab === "sales" && !canViewSales) setTab("billing");
+    if (tab === "purchases" && !canManagePurchases) setTab("billing");
     if (tab === "products" && !canManageProducts) setTab("billing");
     if (tab === "settings" && !canManageSettings) setTab("billing");
-  }, [tab, canViewSales, canManageProducts, canManageSettings]);
+  }, [tab, canViewSales, canManagePurchases, canManageProducts, canManageSettings]);
 
   useEffect(() => {
     const onUnauthorized = () => clear();
@@ -109,6 +118,7 @@ export default function App() {
           {TABS.filter(
             (t) =>
               (t.key !== "sales" || canViewSales) &&
+              (t.key !== "purchases" || canManagePurchases) &&
               (t.key !== "products" || canManageProducts) &&
               (t.key !== "settings" || canManageSettings),
           ).map((t) => (
@@ -129,6 +139,9 @@ export default function App() {
           {tab === "marketing" && <MarketingView shopId={shopId} />}
           {tab === "cross-store" && <CrossStoreView shopId={shopId} />}
           {tab === "sales" && canViewSales && <SalesView shopId={shopId} />}
+          {tab === "purchases" && canManagePurchases && (
+            <PurchasesView shopId={shopId} />
+          )}
           {tab === "products" && canManageProducts && <ProductView shopId={shopId} />}
           {tab === "assisted" && <AssistedOrdersView shopId={shopId} />}
           {tab === "settings" && canManageSettings && <SettingsView shopId={shopId} />}

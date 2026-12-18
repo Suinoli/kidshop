@@ -888,3 +888,78 @@ export const LowStockSchema = z.object({
 });
 export type LowStock = z.infer<typeof LowStockSchema>;
 
+/* ------------------------------------------------------------------ */
+/* Purchases                                                          */
+/* ------------------------------------------------------------------ */
+
+export const PurchaseStatusSchema = z.enum([
+  "paid",
+  "pending",
+  "cancelled",
+  "draft",
+]);
+export type PurchaseStatus = z.infer<typeof PurchaseStatusSchema>;
+
+export const PurchaseCategorySchema = z.enum([
+  "store",
+  "assets",
+  "miscellaneous",
+]);
+export type PurchaseCategory = z.infer<typeof PurchaseCategorySchema>;
+
+export const PurchaseSchema = z.object({
+  id: z.string(),
+  reference: z.string(),
+  shopId: z.string(),
+  vendorName: z.string(),
+  vendorPhone: z.string().nullable().optional(),
+  category: PurchaseCategorySchema,
+  description: z.string().default(""),
+  billNumber: z.string().default(""),
+  amount: z.number(),
+  status: PurchaseStatusSchema,
+  purchaseDate: z.string().nullable().optional(),
+  paymentMethod: z.string().default(""),
+  notes: z.string().default(""),
+  createdByEmployeeId: z.string().nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string().optional(),
+});
+export type Purchase = z.infer<typeof PurchaseSchema>;
+
+export const PurchasePageSchema = z.object({
+  items: z.array(PurchaseSchema),
+  total: z.number(),
+  limit: z.number(),
+  offset: z.number(),
+  totalValue: z.number().default(0),
+});
+export type PurchasePage = z.infer<typeof PurchasePageSchema>;
+
+export const PurchaseSummarySchema = z.object({
+  total: z.number(),
+  totalValue: z.number(),
+  paidValue: z.number(),
+  pendingValue: z.number(),
+  draftsValue: z.number(),
+  paidCount: z.number(),
+  pendingCount: z.number(),
+  draftCount: z.number(),
+  cancelledCount: z.number(),
+});
+export type PurchaseSummary = z.infer<typeof PurchaseSummarySchema>;
+
+export const PurchaseInputSchema = z.object({
+  vendorName: z.string().trim().min(1, "Vendor name is required"),
+  vendorPhone: z.string().optional(),
+  category: PurchaseCategorySchema,
+  description: z.string().optional(),
+  billNumber: z.string().optional(),
+  amount: z.number().nonnegative(),
+  status: PurchaseStatusSchema,
+  purchaseDate: z.string().optional(),
+  paymentMethod: z.string().optional(),
+  notes: z.string().optional(),
+});
+export type PurchaseInput = z.infer<typeof PurchaseInputSchema>;
+
