@@ -8,6 +8,7 @@ import { LeadsView } from "./views/LeadsView";
 import { MarketingView } from "./views/MarketingView";
 import { AssistedOrdersView } from "./views/AssistedOrdersView";
 import { LoginView } from "./views/LoginView";
+import { LockScreen } from "./views/LockScreen";
 import { ProductView } from "./views/ProductView";
 import { PurchasesView } from "./views/PurchasesView";
 import { SalesView } from "./views/SalesView";
@@ -42,6 +43,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("billing");
   const { data: shops } = useShops();
   const session = useAuthStore((s) => s.session);
+  const locked = useAuthStore((s) => s.locked);
+  const lock = useAuthStore((s) => s.lock);
   const clear = useAuthStore((s) => s.clear);
   const setShop = useCartStore((s) => s.setShop);
   const shopId = session?.employee.shopId ?? "s1";
@@ -83,6 +86,10 @@ export default function App() {
     return <LoginView />;
   }
 
+  if (locked) {
+    return <LockScreen />;
+  }
+
   const shop = shops?.find((s) => s.id === shopId);
   const employee = session.employee;
 
@@ -106,6 +113,9 @@ export default function App() {
           <span className="online-pill">
             <span className="dot" /> Online
           </span>
+          <button className="btn tiny ghost-light" onClick={lock}>
+            🔒 Lock
+          </button>
           <button className="btn tiny ghost-light" onClick={clear}>
             Sign out
           </button>

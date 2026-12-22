@@ -31,6 +31,26 @@ class ShopOut(BaseModel):
     area: str
     distance_km: float
     commission_rate: float
+    address: str = ""
+    gstin: str = ""
+    logo_url: str | None = None
+
+
+class ShopUpdate(BaseModel):
+    name: (
+        Annotated[
+            str, StringConstraints(min_length=1, max_length=160, strip_whitespace=True)
+        ]
+        | None
+    ) = None
+    address: Annotated[str, StringConstraints(max_length=500)] | None = None
+    gstin: Annotated[str, StringConstraints(max_length=20)] | None = None
+    logo_url: Annotated[str, StringConstraints(max_length=1024)] | None = None
+
+    @field_validator("gstin", mode="after")
+    @classmethod
+    def _upper_gstin(cls, value: str | None) -> str | None:
+        return value.strip().upper() if value is not None else value
 
 
 class ProductImageOut(BaseModel):
@@ -773,6 +793,7 @@ class EmployeeOut(BaseModel):
     role: str
     permissions: list[str]
     status: str
+    has_passcode: bool = False
 
 
 class EmployeeCreate(BaseModel):
@@ -781,11 +802,38 @@ class EmployeeCreate(BaseModel):
     phone: str = ""
     role: str
     permissions: list[str] = Field(default_factory=list)
+    # Optional initial password. When supplied the account is created active so
+    # the user can sign in immediately (POS user management).
+    password: str | None = Field(default=None, min_length=6, max_length=128)
+    # Optional 4-8 digit POS screen-lock passcode.
+    passcode: str | None = Field(default=None, pattern=r"^\d{4,8}$")
+
+
+class EmployeeUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    email: EmailLike | None = None
+    phone: str | None = Field(default=None, max_length=32)
+    role: str | None = None
+    permissions: list[str] | None = None
+    status: Literal["active", "invited", "disabled"] | None = None
+    passcode: str | None = Field(default=None, pattern=r"^\d{4,8}$")
+
+
+class PasswordResetIn(BaseModel):
+    password: str = Field(min_length=6, max_length=128)
 
 
 class LoginIn(BaseModel):
     email: EmailLike
     password: str = Field(min_length=6)
+
+
+class UnlockIn(BaseModel):
+    passcode: str = Field(min_length=1, max_length=128)
+
+
+class UnlockOut(BaseModel):
+    ok: bool
 
 
 class TokenOut(BaseModel):

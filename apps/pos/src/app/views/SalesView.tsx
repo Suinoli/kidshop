@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  resolveMediaUrl,
   useImportSales,
   usePosSales,
   usePosSettings,
@@ -10,7 +11,7 @@ import {
 import type { ImportReport } from "@shopkid/api";
 import type { PosSale } from "@shopkid/schemas";
 import { formatINR, formatINRExact } from "@shopkid/state";
-import { buildInvoiceText, emailUrl, smsUrl, whatsappUrl } from "../lib/invoice";
+import { downloadInvoicePdf, shareInvoicePdf } from "../lib/invoicePdf";
 import { ReturnModal } from "./ReturnModal";
 import { ReturnsPanel } from "./ReturnsPanel";
 import { TeamPerformance } from "./TeamPerformance";
@@ -127,6 +128,7 @@ export function SalesView({ shopId }: { shopId: string }) {
   const [actionError, setActionError] = useState("");
   const [returningSale, setReturningSale] = useState<PosSale | null>(null);
   const [returnNotice, setReturnNotice] = useState("");
+  const [pdfNotice, setPdfNotice] = useState("");
 
   const { from, to } = rangeFor(preset, customFrom, customTo);
 
@@ -144,7 +146,8 @@ export function SalesView({ shopId }: { shopId: string }) {
   );
   const { data: shops } = useShops();
   const { data: posSettings } = usePosSettings(shopId);
-  const shopName = shops?.find((shop) => shop.id === shopId)?.name ?? "ShopKid";
+  const shop = shops?.find((item) => item.id === shopId);
+  const shopName = shop?.name ?? "ShopKid";
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
   const totalValue = data?.totalValue ?? 0;
@@ -179,6 +182,32 @@ export function SalesView({ shopId }: { shopId: string }) {
   const [salesImportReport, setSalesImportReport] = useState<ImportReport | null>(null);
   const [salesImportError, setSalesImportError] = useState("");
   const importSales = useImportSales();
+
+  const handleSharePdf = async (sale: PosSale) => {
+    setActionError("");
+    setPdfNotice("");
+    try {
+      const result = await shareInvoicePdf(sale, shop);
+      if (result === "downloaded") {
+        setPdfNotice(
+          `Invoice ${sale.reference} PDF downloaded — attach it to share.`,
+        );
+      }
+    } catch (error) {
+      setActionError((error as Error).message);
+    }
+  };
+
+  const handleDownloadPdf = async (sale: PosSale) => {
+    setActionError("");
+    setPdfNotice("");
+    try {
+      await downloadInvoicePdf(sale, shop);
+      setPdfNotice(`Invoice ${sale.reference} PDF downloaded.`);
+    } catch (error) {
+      setActionError((error as Error).message);
+    }
+  };
 
   const printInvoice = () => {
     const cleanup = () => {
@@ -359,6 +388,7 @@ export function SalesView({ shopId }: { shopId: string }) {
 
       {actionError && <p className="notice error">{actionError}</p>}
       {returnNotice && <p className="notice success">{returnNotice}</p>}
+      {pdfNotice && <p className="notice success">{pdfNotice}</p>}
 
       <section className="panel">
         <div className="panel-head">
@@ -459,23 +489,21 @@ export function SalesView({ shopId }: { shopId: string }) {
                     <td>{sale.paymentMethod}</td>
                     <td className="strong right">{formatINR(sale.total)}</td>
                     <td>
-                      <div className="share-links compact">
-                        <a
-                          href={whatsappUrl(buildInvoiceText(sale, shopName))}
-                          target="_blank"
-                          rel="noreferrer"
+                      <div className="row-actions compact">
+                        <button
+                          className="btn tiny"
+                          type="button"
+                          onClick={() => void handleSharePdf(sale)}
                         >
-                          WhatsApp
-                        </a>
-                        <a
-                          href={emailUrl(
-                            buildInvoiceText(sale, shopName),
-                            `Invoice ${sale.reference}`,
-                          )}
+                          Share PDF
+                        </button>
+                        <button
+                          className="btn tiny"
+                          type="button"
+                          onClick={() => void handleDownloadPdf(sale)}
                         >
-                          Email
-                        </a>
-                        <a href={smsUrl(buildInvoiceText(sale, shopName))}>SMS</a>
+                          Download
+                        </button>
                       </div>
                     </td>
                     <td>
@@ -703,8 +731,22 @@ export function SalesView({ shopId }: { shopId: string }) {
             <div className="modal-head">
               <h2>Invoice {viewingSale.reference}</h2>
               <div className="row-actions compact">
-                <button className="btn tiny primary" onClick={printInvoice}>
-                  Print / Save PDF
+                <button
+                  className="btn tiny primary"
+                  type="button"
+                  onClick={() => void handleSharePdf(viewingSale)}
+                >
+                  Share PDF
+                </button>
+                <button
+                  className="btn tiny"
+                  type="button"
+                  onClick={() => void handleDownloadPdf(viewingSale)}
+                >
+                  Download PDF
+                </button>
+                <button className="btn tiny" onClick={printInvoice}>
+                  Print
                 </button>
                 <button className="link" onClick={() => setViewingSale(null)}>
                   ✕
@@ -726,6 +768,13 @@ export function SalesView({ shopId }: { shopId: string }) {
                 sale.discountType === "percentage"
                   ? `Discount (${sale.discountValue}%)`
                   : "Discount";
+              const taxRates = Array.from(
+                new Set(sale.lines.map((line) => line.taxPercent ?? 0)),
+              );
+              const taxLabel =
+                taxRates.length === 1 && taxRates[0] > 0
+                  ? `GST (${taxRates[0]}%)`
+                  : "GST";
               const payments = sale.payments.length
                 ? sale.payments
                 : [{ method: sale.paymentMethod, amount: sale.total }];
@@ -734,9 +783,24 @@ export function SalesView({ shopId }: { shopId: string }) {
                 <>
                   <div className="invoice-paper">
                     <div className="invoice-brand">
-                      <div>
-                        <p className="invoice-shop">{shopName}</p>
-                        <p className="muted tiny">Retail invoice</p>
+                      <div className="invoice-brand-left">
+                        {shop?.logoUrl && (
+                          <img
+                            className="invoice-logo"
+                            src={resolveMediaUrl(shop.logoUrl) ?? undefined}
+                            alt={`${shopName} logo`}
+                          />
+                        )}
+                        <div>
+                          <p className="invoice-shop">{shopName}</p>
+                          {shop?.address && (
+                            <p className="invoice-shop-meta">{shop.address}</p>
+                          )}
+                          {shop?.gstin && (
+                            <p className="invoice-gstin">GSTIN: {shop.gstin}</p>
+                          )}
+                          <p className="muted tiny">Retail invoice</p>
+                        </div>
                       </div>
                       <div className="invoice-meta">
                         <p className="strong">{sale.reference}</p>
@@ -822,7 +886,7 @@ export function SalesView({ shopId }: { shopId: string }) {
                         </div>
                       )}
                       <div>
-                        <span>Tax</span>
+                        <span>{taxLabel}</span>
                         <span>{formatINRExact(sale.tax)}</span>
                       </div>
                       <div className="invoice-total-row">

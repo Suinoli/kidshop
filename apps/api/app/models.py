@@ -63,6 +63,12 @@ class Shop(Base, TimestampMixin):
     commission_rate: Mapped[Decimal] = mapped_column(
         Numeric(5, 4), default=Decimal("0.08")
     )
+    # Invoice / customer-facing business details (editable in POS settings).
+    address: Mapped[str] = mapped_column(String(500), default="")
+    # GSTIN shown on invoices for tax compliance.
+    gstin: Mapped[str] = mapped_column(String(20), default="")
+    # Shop logo stored as a media URL (e.g. /api/v1/media/12).
+    logo_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
 
     products: Mapped[list["Product"]] = relationship(back_populates="shop")
     customers: Mapped[list["Customer"]] = relationship(back_populates="shop")
@@ -710,8 +716,14 @@ class Employee(Base, TimestampMixin):
     permissions: Mapped[list] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(16), default="invited")
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Short numeric PIN used to unlock the POS screen for billing.
+    pos_passcode_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     shop: Mapped[Shop] = relationship(back_populates="employees")
+
+    @property
+    def has_passcode(self) -> bool:
+        return bool(self.pos_passcode_hash)
 
 
 class AssistedOrder(Base, TimestampMixin):

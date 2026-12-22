@@ -2,6 +2,7 @@ import {
   AssistedOrderSchema,
   CreateAssistedOrderInputSchema,
   CreateEmployeeInputSchema,
+  UpdateEmployeeInputSchema,
   CustomerSchema,
   EmployeeSchema,
   LoginInputSchema,
@@ -48,6 +49,7 @@ import {
   type AssistedOrder,
   type CreateAssistedOrderInput,
   type CreateEmployeeInput,
+  type UpdateEmployeeInput,
   type Customer,
   type Employee,
   type EmployeeStatus,
@@ -123,6 +125,9 @@ interface ApiShop {
   area: string;
   distance_km: number;
   commission_rate: number;
+  address?: string;
+  gstin?: string;
+  logo_url?: string | null;
 }
 
 interface ApiVariant {
@@ -328,6 +333,7 @@ interface ApiEmployee {
   phone: string;
   role: string;
   permissions: string[];
+  has_passcode?: boolean;
   status: string;
 }
 
@@ -366,6 +372,9 @@ function mapShop(shop: ApiShop): Shop {
     area: shop.area,
     distanceKm: shop.distance_km,
     commissionRate: shop.commission_rate,
+    address: shop.address ?? "",
+    gstin: shop.gstin ?? "",
+    logoUrl: shop.logo_url ?? null,
   });
 }
 
@@ -456,6 +465,7 @@ function mapEmployee(employee: ApiEmployee): Employee {
     phone: employee.phone,
     role: employee.role,
     permissions: employee.permissions as Permission[],
+    hasPasscode: employee.has_passcode ?? false,
     status: employee.status,
     createdAt: "",
   });
@@ -481,6 +491,29 @@ function mapAssistedOrder(order: ApiAssistedOrder): AssistedOrder {
 }
 
 /* ----------------------------- Queries ----------------------------- */
+
+export interface ShopUpdateInput {
+  name?: string;
+  address?: string;
+  gstin?: string;
+  logoUrl?: string | null;
+}
+
+export async function updateShop(
+  shopId: string,
+  input: ShopUpdateInput,
+): Promise<Shop> {
+  const body: Record<string, unknown> = {};
+  if (input.name !== undefined) body.name = input.name;
+  if (input.address !== undefined) body.address = input.address;
+  if (input.gstin !== undefined) body.gstin = input.gstin;
+  if (input.logoUrl !== undefined) body.logo_url = input.logoUrl;
+  const shop = await apiRequest<ApiShop>(
+    `/shops/${encodeURIComponent(shopId)}`,
+    { method: "PUT", body: JSON.stringify(body) },
+  );
+  return mapShop(shop);
+}
 
 export async function fetchShops(): Promise<Shop[]> {
   const shops = await apiRequest<ApiShop[]>("/shops");
@@ -2043,6 +2076,41 @@ export async function updateEmployeeStatus(
     { method: "PATCH" },
   );
   return mapEmployee(employee);
+}
+
+export async function updateEmployee(
+  employeeId: string,
+  rawInput: UpdateEmployeeInput,
+): Promise<Employee> {
+  const input = UpdateEmployeeInputSchema.parse(rawInput);
+  const employee = await apiRequest<ApiEmployee>(`/staff/${employeeId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+  return mapEmployee(employee);
+}
+
+export async function resetEmployeePassword(
+  employeeId: string,
+  password: string,
+): Promise<Employee> {
+  const employee = await apiRequest<ApiEmployee>(
+    `/staff/${employeeId}/reset-password`,
+    { method: "POST", body: JSON.stringify({ password }) },
+  );
+  return mapEmployee(employee);
+}
+
+export async function deleteEmployee(employeeId: string): Promise<void> {
+  await apiRequest(`/staff/${employeeId}`, { method: "DELETE" });
+}
+
+export async function unlockPos(passcode: string): Promise<boolean> {
+  const response = await apiRequest<{ ok: boolean }>("/auth/unlock", {
+    method: "POST",
+    body: JSON.stringify({ passcode }),
+  });
+  return Boolean(response.ok);
 }
 
 /* ------------------------- POS sales & barcode ------------------------- */
