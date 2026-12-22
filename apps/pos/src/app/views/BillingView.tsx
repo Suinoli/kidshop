@@ -29,7 +29,7 @@ function offerLabel(offer: AppliedTagOffer): string {
   }
   return `Buy ${offer.minQty ?? 1}+ get ${offer.percent ?? 0}% off (${offer.tagName})`;
 }
-import { buildInvoiceText, emailUrl, smsUrl, whatsappUrl } from "../lib/invoice";
+import { downloadInvoicePdf, shareInvoicePdf } from "../lib/invoicePdf";
 
 function ProductCard({ product }: { product: Product }) {
   const [size, setSize] = useState(product.sizes[0]);
@@ -132,7 +132,8 @@ export function BillingView({ shopId }: { shopId: string }) {
   const createSale = useCreatePosSale();
   const createCustomerMutation = useCreateCustomer();
   const { data: shops } = useShops();
-  const shopName = shops?.find((shop) => shop.id === shopId)?.name ?? "ShopKid";
+  const shop = shops?.find((item) => item.id === shopId);
+  const shopName = shop?.name ?? "ShopKid";
   const sessionEmployee = useAuthStore((s) => s.session?.employee);
   const { data: staff } = useStaff(shopId, true);
   const { data: posSettings } = usePosSettings(shopId);
@@ -162,7 +163,31 @@ export function BillingView({ shopId }: { shopId: string }) {
     0,
   );
   const splitRemaining = Math.round((totals.total - splitTotal) * 100) / 100;
-  const invoice = lastSale ? buildInvoiceText(lastSale, shopName) : "";
+  const [pdfNotice, setPdfNotice] = useState("");
+
+  const handleSharePdf = async (sale: PosSale) => {
+    setPdfNotice("");
+    try {
+      const result = await shareInvoicePdf(sale, shop);
+      if (result === "downloaded") {
+        setPdfNotice(
+          `Invoice ${sale.reference} PDF downloaded — attach it to share.`,
+        );
+      }
+    } catch (error) {
+      setPdfNotice((error as Error).message);
+    }
+  };
+
+  const handleDownloadPdf = async (sale: PosSale) => {
+    setPdfNotice("");
+    try {
+      await downloadInvoicePdf(sale, shop);
+      setPdfNotice(`Invoice ${sale.reference} PDF downloaded.`);
+    } catch (error) {
+      setPdfNotice((error as Error).message);
+    }
+  };
 
   const handleScan = async (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter") return;
@@ -784,14 +809,24 @@ export function BillingView({ shopId }: { shopId: string }) {
         {message && <p className={`notice ${message.kind}`}>{message.text}</p>}
         {lastSale && (
           <div className="share-links">
-            <span className="muted tiny">Share invoice:</span>
-            <a href={whatsappUrl(invoice)} target="_blank" rel="noreferrer">
-              WhatsApp
-            </a>
-            <a href={emailUrl(invoice, `Invoice ${lastSale.reference}`)}>Email</a>
-            <a href={smsUrl(invoice)}>SMS</a>
+            <span className="muted tiny">Share invoice as PDF:</span>
+            <button
+              className="btn tiny primary"
+              type="button"
+              onClick={() => void handleSharePdf(lastSale)}
+            >
+              Share PDF
+            </button>
+            <button
+              className="btn tiny"
+              type="button"
+              onClick={() => void handleDownloadPdf(lastSale)}
+            >
+              Download PDF
+            </button>
           </div>
         )}
+        {pdfNotice && <p className="notice success">{pdfNotice}</p>}
       </aside>
     </div>
   );
