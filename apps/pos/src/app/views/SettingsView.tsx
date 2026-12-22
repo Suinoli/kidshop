@@ -1,13 +1,33 @@
 import { useEffect, useState } from "react";
-import { usePosSettings, useUpdatePosSettings } from "@shopkid/api";
+import {
+  resolveMediaUrl,
+  usePosSettings,
+  useShops,
+  useUpdatePosSettings,
+  useUpdateShop,
+  useUploadMedia,
+} from "@shopkid/api";
+import { UserManagementPanel } from "./UserManagementPanel";
 
 export function SettingsView({ shopId }: { shopId: string }) {
   const { data, isLoading } = usePosSettings(shopId);
   const updateSettings = useUpdatePosSettings();
+  const { data: shops } = useShops();
+  const shop = shops?.find((item) => item.id === shopId);
+  const updateShop = useUpdateShop();
+  const uploadMedia = useUploadMedia();
+
   const [allowCashRefund, setAllowCashRefund] = useState(false);
   const [hideOutOfStockOnline, setHideOutOfStockOnline] = useState(false);
   const [taxInclusive, setTaxInclusive] = useState(true);
   const [saved, setSaved] = useState(false);
+
+  const [shopName, setShopName] = useState("");
+  const [shopAddress, setShopAddress] = useState("");
+  const [shopGstin, setShopGstin] = useState("");
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [profileSaved, setProfileSaved] = useState(false);
+  const [profileError, setProfileError] = useState("");
 
   useEffect(() => {
     if (data) {
@@ -17,6 +37,14 @@ export function SettingsView({ shopId }: { shopId: string }) {
     }
   }, [data]);
 
+  useEffect(() => {
+    if (!shop) return;
+    setShopName(shop.name);
+    setShopAddress(shop.address ?? "");
+    setShopGstin(shop.gstin ?? "");
+    setLogoUrl(shop.logoUrl ?? null);
+  }, [shop]);
+
   const save = () => {
     setSaved(false);
     updateSettings.mutate(
@@ -25,8 +53,147 @@ export function SettingsView({ shopId }: { shopId: string }) {
     );
   };
 
+  const handleLogoUpload = async (file: File | null) => {
+    if (!file) return;
+    setProfileError("");
+    try {
+      const asset = await uploadMedia.mutateAsync({
+        shopId,
+        file,
+        alt: `${shopName || "Shop"} logo`,
+      });
+      setLogoUrl(asset.url);
+    } catch (error) {
+      setProfileError((error as Error).message);
+    }
+  };
+
+  const saveProfile = () => {
+    setProfileSaved(false);
+    setProfileError("");
+    const trimmedName = shopName.trim();
+    if (!trimmedName) {
+      setProfileError("Shop name is required");
+      return;
+    }
+    updateShop.mutate(
+      {
+        shopId,
+        input: {
+          name: trimmedName,
+          address: shopAddress,
+          gstin: shopGstin,
+          logoUrl,
+        },
+      },
+      { onSuccess: () => setProfileSaved(true) },
+    );
+  };
+
+  const logoPreview = resolveMediaUrl(logoUrl);
+
   return (
     <div className="settings-view">
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Shop profile</h2>
+          <span className="muted tiny">
+            Shown on invoices and when sharing them as PDF
+          </span>
+        </div>
+        <div className="settings-body">
+          <div className="modal-grid">
+            <label>
+              <span>Shop name</span>
+              <input
+                type="text"
+                value={shopName}
+                maxLength={160}
+                placeholder="e.g. Little Bloom Boutique"
+                onChange={(event) => setShopName(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>GSTIN (tax details)</span>
+              <input
+                type="text"
+                value={shopGstin}
+                maxLength={20}
+                placeholder="e.g. 27ABCDE1234F1Z5"
+                onChange={(event) =>
+                  setShopGstin(event.target.value.toUpperCase())
+                }
+              />
+            </label>
+            <label className="full">
+              <span>Address</span>
+              <textarea
+                rows={2}
+                value={shopAddress}
+                maxLength={500}
+                placeholder="Street, area, city, state, pincode"
+                onChange={(event) => setShopAddress(event.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="logo-upload">
+            <div className="logo-preview">
+              {logoPreview ? (
+                <img src={logoPreview} alt={`${shopName || "Shop"} logo`} />
+              ) : (
+                <span className="muted tiny">No logo</span>
+              )}
+            </div>
+            <div className="logo-actions">
+              <label className="btn tiny">
+                {uploadMedia.isPending ? "Uploading…" : "Upload logo"}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  hidden
+                  disabled={uploadMedia.isPending}
+                  onChange={(event) => {
+                    void handleLogoUpload(event.target.files?.[0] ?? null);
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+              {logoUrl && (
+                <button
+                  className="btn tiny ghost"
+                  type="button"
+                  onClick={() => setLogoUrl(null)}
+                >
+                  Remove logo
+                </button>
+              )}
+              <span className="muted tiny">
+                PNG, JPG, WebP or GIF up to 5 MB.
+              </span>
+            </div>
+          </div>
+
+          {(profileError || updateShop.isError) && (
+            <p className="notice error">
+              {profileError || (updateShop.error as Error).message}
+            </p>
+          )}
+          {profileSaved && <p className="notice success">Shop profile saved.</p>}
+
+          <div className="row-actions">
+            <button
+              className="btn primary"
+              type="button"
+              onClick={saveProfile}
+              disabled={updateShop.isPending || uploadMedia.isPending}
+            >
+              {updateShop.isPending ? "Saving…" : "Save shop profile"}
+            </button>
+          </div>
+        </div>
+      </section>
+
       <section className="panel">
         <div className="panel-head">
           <h2>POS settings · {shopId.toUpperCase()}</h2>
@@ -101,6 +268,8 @@ export function SettingsView({ shopId }: { shopId: string }) {
           </div>
         )}
       </section>
+
+      <UserManagementPanel shopId={shopId} />
     </div>
   );
 }

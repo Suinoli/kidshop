@@ -8,6 +8,7 @@ import type {
   AssistedOrder,
   CreateAssistedOrderInput,
   CreateEmployeeInput,
+  UpdateEmployeeInput,
   Customer,
   Employee,
   EmployeeStatus,
@@ -42,6 +43,7 @@ import type {
   SellerMe,
   SellerProfile,
   Session,
+  Shop,
 } from "@shopkid/schemas";
 import {
   createAssistedOrder,
@@ -135,9 +137,14 @@ import {
   fetchProducts,
   fetchSellerMe,
   fetchShops,
+  updateShop,
   fetchStaff,
   login,
   updateEmployeeStatus,
+  updateEmployee,
+  resetEmployeePassword,
+  deleteEmployee,
+  unlockPos,
   updatePosSale,
   updateCustomer,
   updatePayout,
@@ -173,6 +180,7 @@ import {
   type PosReturnInput,
   type PosReturnRecord,
   type PosSetting,
+  type ShopUpdateInput,
   type UpdateManagedProductInput,
   type PayoutInput,
   type SellerLocationInput,
@@ -263,6 +271,20 @@ export const queryKeys = {
 
 export function useShops() {
   return useQuery({ queryKey: queryKeys.shops, queryFn: fetchShops, staleTime: Infinity });
+}
+
+export function useUpdateShop(): UseMutationResult<
+  Shop,
+  Error,
+  { shopId: string; input: ShopUpdateInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ shopId, input }) => updateShop(shopId, input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.shops });
+    },
+  });
 }
 
 export function useProducts(
@@ -628,6 +650,53 @@ export function useUpdateEmployeeStatus(): UseMutationResult<
       queryClient.invalidateQueries({ queryKey: queryKeys.staff(employee.shopId) });
     },
   });
+}
+
+export function useUpdateEmployee(): UseMutationResult<
+  Employee,
+  Error,
+  { employeeId: string; input: UpdateEmployeeInput }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ employeeId, input }) => updateEmployee(employeeId, input),
+    onSuccess: (employee) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.staff(employee.shopId) });
+    },
+  });
+}
+
+export function useResetEmployeePassword(): UseMutationResult<
+  Employee,
+  Error,
+  { employeeId: string; password: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ employeeId, password }) =>
+      resetEmployeePassword(employeeId, password),
+    onSuccess: (employee) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.staff(employee.shopId) });
+    },
+  });
+}
+
+export function useDeleteEmployee(): UseMutationResult<
+  void,
+  Error,
+  { shopId: string; employeeId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ employeeId }) => deleteEmployee(employeeId),
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.staff(variables.shopId) });
+    },
+  });
+}
+
+export function useUnlockPos(): UseMutationResult<boolean, Error, string> {
+  return useMutation({ mutationFn: (passcode: string) => unlockPos(passcode) });
 }
 
 /* ----------------------------- POS sales ----------------------------- */

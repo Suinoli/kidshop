@@ -17,6 +17,9 @@ export const ShopSchema = z.object({
   area: z.string(),
   distanceKm: z.number().nonnegative(),
   commissionRate: z.number().min(0).max(1),
+  address: z.string().default(""),
+  gstin: z.string().default(""),
+  logoUrl: z.string().nullable().optional(),
 });
 export type Shop = z.infer<typeof ShopSchema>;
 
@@ -587,18 +590,39 @@ export const EmployeeSchema = z.object({
   role: StaffRoleSchema,
   permissions: z.array(PermissionSchema),
   status: EmployeeStatusSchema,
+  hasPasscode: z.boolean().default(false),
   createdAt: z.string(),
 });
 export type Employee = z.infer<typeof EmployeeSchema>;
 
+const PasscodeSchema = z
+  .string()
+  .regex(/^\d{4,8}$/, "Passcode must be 4-8 digits");
+
 export const CreateEmployeeInputSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
   email: z.string().email("Enter a valid email"),
-  phone: z.string().min(8, "Enter a valid phone number"),
+  phone: z.string().optional().default(""),
   role: StaffRoleSchema,
   permissions: z.array(PermissionSchema).min(1, "Select at least one permission"),
+  password: z
+    .string()
+    .min(6, "Password must be at least 6 characters")
+    .optional(),
+  passcode: PasscodeSchema.optional(),
 });
 export type CreateEmployeeInput = z.infer<typeof CreateEmployeeInputSchema>;
+
+export const UpdateEmployeeInputSchema = z.object({
+  name: z.string().min(2, "Name must be at least 2 characters").optional(),
+  email: z.string().email("Enter a valid email").optional(),
+  phone: z.string().optional(),
+  role: StaffRoleSchema.optional(),
+  permissions: z.array(PermissionSchema).min(1).optional(),
+  status: EmployeeStatusSchema.optional(),
+  passcode: PasscodeSchema.optional(),
+});
+export type UpdateEmployeeInput = z.infer<typeof UpdateEmployeeInputSchema>;
 
 export const LoginInputSchema = z.object({
   email: z.string().email("Enter a valid email"),

@@ -9,8 +9,12 @@ export interface AuthSession {
 
 interface AuthState {
   session: AuthSession | null;
+  /** True when the POS screen is locked and needs the passcode to unlock. */
+  locked: boolean;
   setSession: (session: AuthSession) => void;
   clear: () => void;
+  lock: () => void;
+  unlock: () => void;
   hasPermission: (permission: Permission) => boolean;
 }
 
@@ -18,8 +22,11 @@ export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
       session: null,
-      setSession: (session) => set({ session }),
-      clear: () => set({ session: null }),
+      locked: false,
+      setSession: (session) => set({ session, locked: false }),
+      clear: () => set({ session: null, locked: false }),
+      lock: () => set({ locked: true }),
+      unlock: () => set({ locked: false }),
       hasPermission: (permission) => get().session?.employee.permissions.includes(permission) ?? false,
     }),
     { name: "shopkid-seller-auth" },
