@@ -6,7 +6,8 @@ from fastapi import HTTPException
 from app.models import Customer, Employee, PosSetting, Product, ProductVariant
 from app.routers.pos_returns import create_return
 from app.routers.pos_sales import create_pos_sale
-from app.schemas import PosReturnCreate, PosSaleCreate
+from app.routers.pos_settings import update_settings
+from app.schemas import PosReturnCreate, PosSaleCreate, PosSettingUpdate
 
 
 def _employee(db) -> Employee:
@@ -122,3 +123,33 @@ def test_exchange_creates_new_sale_and_moves_stock(db):
     db.refresh(replacement)
     assert original.variants[0].stock == 5  # returned item restocked
     assert replacement.variants[0].stock == 4  # replacement sold
+
+
+def test_pos_settings_round_trip_return_policy(db):
+    employee = Employee(
+        shop_id="s1",
+        name="Settings Admin",
+        email="settings-admin@example.test",
+        role="store_admin",
+        permissions=["settings.manage"],
+        status="active",
+    )
+    db.add(employee)
+    db.commit()
+    db.refresh(employee)
+
+    setting = update_settings(
+        PosSettingUpdate(
+            allow_cash_refund=True,
+            hide_out_of_stock_online=False,
+            tax_inclusive=False,
+            return_policy_message="  Exchanges allowed with original bill  ",
+            exchange_days=7,
+        ),
+        shop_id="s1",
+        db=db,
+        employee=employee,
+    )
+    assert setting.return_policy_message == "Exchanges allowed with original bill"
+    assert setting.exchange_days == 7
+    assert setting.tax_inclusive is False

@@ -48,6 +48,8 @@ def update_settings(
     setting.allow_cash_refund = payload.allow_cash_refund
     setting.hide_out_of_stock_online = payload.hide_out_of_stock_online
     setting.tax_inclusive = payload.tax_inclusive
+    setting.return_policy_message = (payload.return_policy_message or "").strip()
+    setting.exchange_days = payload.exchange_days
     db.commit()
     db.refresh(setting)
     return setting

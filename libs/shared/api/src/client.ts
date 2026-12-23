@@ -278,6 +278,7 @@ interface ApiPosSale {
   shop_id: string;
   customer_id: number | null;
   customer_name: string | null;
+  customer_phone?: string | null;
   subtotal: number;
   discount: number;
   discount_type: string;
@@ -410,6 +411,7 @@ function mapProduct(product: ApiProduct): Product {
         size: v.size,
         stock: Math.max(v.stock, 0),
         barcode: v.barcode,
+        sku: v.sku,
         mrp: variantPrice,
       };
     }),
@@ -839,6 +841,19 @@ export async function bulkTagProducts(
     },
   );
   return BulkTagResultSchema.parse(result);
+}
+
+export async function deleteManagedProduct(productId: number): Promise<void> {
+  await apiRequest(`/products/${productId}`, { method: "DELETE" });
+}
+
+export async function bulkDeleteManagedProducts(
+  productIds: number[],
+): Promise<{ deleted: number; total: number }> {
+  return apiRequest<{ deleted: number; total: number }>("/products/bulk-delete", {
+    method: "POST",
+    body: JSON.stringify({ product_ids: productIds }),
+  });
 }
 
 /* ---------------------- Tag discounts (auto offers) ---------------------- */
@@ -2122,6 +2137,7 @@ function mapPosSale(sale: ApiPosSale): PosSale {
     shopId: sale.shop_id,
     customerId: sale.customer_id === null ? null : String(sale.customer_id),
     customerName: sale.customer_name,
+    customerPhone: sale.customer_phone ?? null,
     itemsCount: sale.items_count,
     subtotal: sale.subtotal,
     discount: sale.discount,
@@ -2301,6 +2317,10 @@ export async function updatePosSale(
     body: JSON.stringify(posSaleBody(input)),
   });
   return mapPosSale(sale);
+}
+
+export async function deletePosSale(saleId: string): Promise<void> {
+  await apiRequest(`/pos-sales/${saleId}`, { method: "DELETE" });
 }
 
 interface ApiPurchase {
@@ -2519,6 +2539,8 @@ export interface PosSetting {
   allowCashRefund: boolean;
   hideOutOfStockOnline: boolean;
   taxInclusive: boolean;
+  returnPolicyMessage: string;
+  exchangeDays: number;
 }
 
 export interface ProductCategory {
@@ -2626,12 +2648,16 @@ export async function fetchPosSettings(shopId: string): Promise<PosSetting> {
     allow_cash_refund: boolean;
     hide_out_of_stock_online: boolean;
     tax_inclusive: boolean;
+    return_policy_message?: string;
+    exchange_days?: number;
   }>(`/pos-settings?shop_id=${encodeURIComponent(shopId)}`);
   return {
     shopId: setting.shop_id,
     allowCashRefund: setting.allow_cash_refund,
     hideOutOfStockOnline: setting.hide_out_of_stock_online,
     taxInclusive: setting.tax_inclusive,
+    returnPolicyMessage: setting.return_policy_message ?? "",
+    exchangeDays: setting.exchange_days ?? 0,
   };
 }
 
@@ -2640,18 +2666,24 @@ export async function updatePosSettings(
   allowCashRefund: boolean,
   hideOutOfStockOnline: boolean,
   taxInclusive = true,
+  returnPolicyMessage = "",
+  exchangeDays = 0,
 ): Promise<PosSetting> {
   const setting = await apiRequest<{
     shop_id: string;
     allow_cash_refund: boolean;
     hide_out_of_stock_online: boolean;
     tax_inclusive: boolean;
+    return_policy_message?: string;
+    exchange_days?: number;
   }>(`/pos-settings?shop_id=${encodeURIComponent(shopId)}`, {
     method: "PUT",
     body: JSON.stringify({
       allow_cash_refund: allowCashRefund,
       hide_out_of_stock_online: hideOutOfStockOnline,
       tax_inclusive: taxInclusive,
+      return_policy_message: returnPolicyMessage,
+      exchange_days: exchangeDays,
     }),
   });
   return {
@@ -2659,6 +2691,8 @@ export async function updatePosSettings(
     allowCashRefund: setting.allow_cash_refund,
     hideOutOfStockOnline: setting.hide_out_of_stock_online,
     taxInclusive: setting.tax_inclusive,
+    returnPolicyMessage: setting.return_policy_message ?? "",
+    exchangeDays: setting.exchange_days ?? 0,
   };
 }
 

@@ -939,6 +939,7 @@ class PosSaleOut(BaseModel):
     shop_id: str
     customer_id: int | None
     customer_name: str | None = None
+    customer_phone: str | None = None
     subtotal: float
     discount: float
     discount_type: str = "fixed"
@@ -997,12 +998,16 @@ class PosSettingOut(BaseModel):
     allow_cash_refund: bool
     hide_out_of_stock_online: bool = False
     tax_inclusive: bool = True
+    return_policy_message: str = ""
+    exchange_days: int = 0
 
 
 class PosSettingUpdate(BaseModel):
     allow_cash_refund: bool = False
     hide_out_of_stock_online: bool = False
     tax_inclusive: bool = True
+    return_policy_message: str = Field(default="", max_length=500)
+    exchange_days: int = Field(default=0, ge=0, le=365)
 
 
 class PosReturnLineIn(BaseModel):
@@ -1445,6 +1450,17 @@ class BulkTagIn(BaseModel):
 class BulkTagOut(BaseModel):
     tag: str
     updated: int
+    total: int
+
+
+class BulkDeleteIn(BaseModel):
+    """Delete a set of products (removed from the catalogue, history kept)."""
+
+    product_ids: list[int] = Field(min_length=1)
+
+
+class BulkDeleteOut(BaseModel):
+    deleted: int
     total: int
 
 
