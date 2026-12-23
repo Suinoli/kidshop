@@ -15,7 +15,13 @@
     "build:seller": "nx build seller",
     "build:storefront": "nx build storefront",
     "test:api": "nx test api",
-    "graph": "nx graph"
+    "graph": "nx graph",
+    "railway:setup": "bash scripts/railway/provision.sh",
+    "railway:deploy": "bash scripts/railway/deploy.sh",
+    "railway:status": "bash scripts/railway/status.sh",
+    "railway:domains": "bash scripts/railway/domains.sh",
+    "railway:logs": "bash scripts/railway/logs.sh",
+    "railway:seed": "bash scripts/railway/seed.sh"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.59.0",

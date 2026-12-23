@@ -1,0 +1,16 @@
+node_modules
+dist
+tmp
+.nx
+.git
+.venv
+**/.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.env
+.env.*
+DEPLOYMENT.md
+DEPLOYMENT.local.md
+*.log
+.DS_Store

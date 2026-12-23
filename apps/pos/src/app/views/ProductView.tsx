@@ -1,8 +1,10 @@
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import {
+  useBulkDeleteManagedProducts,
   useBulkTagProducts,
   useCategories,
   useCreateCategory,
+  useDeleteManagedProduct,
   useDeleteTagDiscount,
   useImportProducts,
   useManagedProducts,
@@ -476,6 +478,8 @@ export function ProductView({ shopId }: { shopId: string }) {
   const [newTag, setNewTag] = useState("");
 
   const bulkTag = useBulkTagProducts();
+  const deleteProduct = useDeleteManagedProduct();
+  const bulkDeleteProducts = useBulkDeleteManagedProducts();
   const { data: tagDiscounts } = useTagDiscounts(shopId);
   const saveTagDiscount = useSaveTagDiscount();
   const deleteTagDiscount = useDeleteTagDiscount();
@@ -666,6 +670,52 @@ export function ProductView({ shopId }: { shopId: string }) {
     );
   };
 
+  const handleDeleteProduct = (product: ManagedProduct) => {
+    setBulkMessage("");
+    if (
+      !window.confirm(
+        `Delete “${product.name}”? It will be removed from products and billing. Past sales are kept.`,
+      )
+    ) {
+      return;
+    }
+    deleteProduct.mutate(
+      { productId: product.id, shopId },
+      {
+        onSuccess: () =>
+          setSelectedIds((current) =>
+            current.filter((id) => id !== product.id),
+          ),
+        onError: (error) => setBulkMessage(error.message),
+      },
+    );
+  };
+
+  const handleBulkDelete = () => {
+    setBulkMessage("");
+    if (!selectedIds.length) {
+      setBulkMessage("Select at least one product first");
+      return;
+    }
+    if (
+      !window.confirm(
+        `Delete ${selectedIds.length} selected product(s)? They will be removed from products and billing. Past sales are kept.`,
+      )
+    ) {
+      return;
+    }
+    bulkDeleteProducts.mutate(
+      { productIds: selectedIds, shopId },
+      {
+        onSuccess: (result) => {
+          setBulkMessage(`Deleted ${result.deleted} product(s)`);
+          setSelectedIds([]);
+        },
+        onError: (error) => setBulkMessage(error.message),
+      },
+    );
+  };
+
   const openOffer = (rule: TagDiscount) => {
     setOfferError("");
     setOfferDraft({
@@ -836,7 +886,7 @@ export function ProductView({ shopId }: { shopId: string }) {
           <div className="panel-head-actions">
             <input
               className="search compact"
-              placeholder="Search name or category…"
+              placeholder="Search name, category, SKU or barcode…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -878,6 +928,14 @@ export function ProductView({ shopId }: { shopId: string }) {
             onClick={() => applyBulkTag(true)}
           >
             Add tag to all {total} matching
+          </button>
+          <button
+            className="btn tiny danger"
+            type="button"
+            disabled={bulkDeleteProducts.isPending || !selectedIds.length}
+            onClick={handleBulkDelete}
+          >
+            Delete selected ({selectedIds.length})
           </button>
           {bulkMessage && <span className="muted tiny">{bulkMessage}</span>}
         </div>
@@ -1035,9 +1093,22 @@ export function ProductView({ shopId }: { shopId: string }) {
                         )}
                       </td>
                       <td>
-                        <button className="btn tiny" onClick={() => openEditor(product)}>
-                          Edit
-                        </button>
+                        <div className="row-actions compact">
+                          <button
+                            className="btn tiny"
+                            onClick={() => openEditor(product)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            className="btn tiny danger"
+                            type="button"
+                            disabled={deleteProduct.isPending}
+                            onClick={() => handleDeleteProduct(product)}
+                          >
+                            Delete
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

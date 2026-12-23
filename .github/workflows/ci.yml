@@ -29,7 +29,7 @@ jobs:
         run: python -m pytest -q
 
   frontend-build:
-    name: Frontend build (pos, seller)
+    name: Frontend build (pos, seller, storefront)
     runs-on: ubuntu-latest
     env:
       NX_DAEMON: "false"
@@ -45,3 +45,5 @@ jobs:
         run: npx nx build pos --configuration=production
       - name: Build seller
         run: npx nx build seller --configuration=production
+      - name: Build storefront
+        run: npx nx build storefront --configuration=production

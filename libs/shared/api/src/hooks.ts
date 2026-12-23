@@ -109,6 +109,8 @@ import {
   updateManagedProduct,
   patchManagedProduct,
   bulkTagProducts,
+  deleteManagedProduct,
+  bulkDeleteManagedProducts,
   fetchTagDiscounts,
   saveTagDiscount,
   deleteTagDiscount,
@@ -146,6 +148,7 @@ import {
   deleteEmployee,
   unlockPos,
   updatePosSale,
+  deletePosSale,
   updateCustomer,
   updatePayout,
   updateSellerLocation,
@@ -414,6 +417,38 @@ export function useBulkTagProducts(): UseMutationResult<
       queryClient.invalidateQueries({ queryKey: ["managed-products", variables.shopId] });
       queryClient.invalidateQueries({ queryKey: ["products", variables.shopId] });
       queryClient.invalidateQueries({ queryKey: queryKeys.tags(variables.shopId) });
+    },
+  });
+}
+
+export function useDeleteManagedProduct(): UseMutationResult<
+  void,
+  Error,
+  { productId: number; shopId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId }) => deleteManagedProduct(productId),
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["managed-products", variables.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["products", variables.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["products-summary", variables.shopId] });
+    },
+  });
+}
+
+export function useBulkDeleteManagedProducts(): UseMutationResult<
+  { deleted: number; total: number },
+  Error,
+  { productIds: number[]; shopId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productIds }) => bulkDeleteManagedProducts(productIds),
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["managed-products", variables.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["products", variables.shopId] });
+      queryClient.invalidateQueries({ queryKey: ["products-summary", variables.shopId] });
     },
   });
 }
@@ -795,6 +830,8 @@ export function useUpdatePosSettings(): UseMutationResult<
     allowCashRefund: boolean;
     hideOutOfStockOnline: boolean;
     taxInclusive: boolean;
+    returnPolicyMessage: string;
+    exchangeDays: number;
   }
 > {
   const queryClient = useQueryClient();
@@ -804,12 +841,16 @@ export function useUpdatePosSettings(): UseMutationResult<
       allowCashRefund,
       hideOutOfStockOnline,
       taxInclusive,
+      returnPolicyMessage,
+      exchangeDays,
     }) =>
       updatePosSettings(
         shopId,
         allowCashRefund,
         hideOutOfStockOnline,
         taxInclusive,
+        returnPolicyMessage,
+        exchangeDays,
       ),
     onSuccess: (setting) =>
       queryClient.invalidateQueries({ queryKey: queryKeys.posSettings(setting.shopId) }),
@@ -1455,6 +1496,20 @@ export function useUpdatePosSale(): UseMutationResult<
       queryClient.invalidateQueries({ queryKey: ["products-summary", sale.shopId] });
       queryClient.invalidateQueries({ queryKey: ["customers", sale.shopId] });
       queryClient.invalidateQueries({ queryKey: ["customers-summary", sale.shopId] });
+    },
+  });
+}
+
+export function useDeletePosSale(): UseMutationResult<
+  void,
+  Error,
+  { saleId: string; shopId: string }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ saleId }) => deletePosSale(saleId),
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["pos-sales", variables.shopId] });
     },
   });
 }

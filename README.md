@@ -36,6 +36,22 @@ npx nx build seller     # production build -> dist/apps/seller
 npx nx graph
 ```
 
+## Deploy (Railway — production)
+
+Production runs entirely on Railway: **Postgres**, **shopkid-api** (FastAPI Dockerfile), **pos** and **storefront** (Nx/Vite static builds). Merging to `main` triggers CI checks and then auto-deploys each service (Railway waits for GitHub checks to pass).
+
+```bash
+npm run railway:status     # services, domains, deployment status, health
+npm run railway:domains    # custom domains + DNS requirements
+npm run railway:deploy     # redeploy api + pos + storefront from main
+npm run railway:deploy -- api
+npm run railway:logs -- api
+npm run railway:seed       # import products.csv + customers.csv
+npm run railway:setup      # idempotent provisioning / reconciliation
+```
+
+Full guide: [`docs/deployment-railway.md`](docs/deployment-railway.md).
+
 ## Backend + legacy data import
 
 ```bash

@@ -20,6 +20,8 @@ export function SettingsView({ shopId }: { shopId: string }) {
   const [allowCashRefund, setAllowCashRefund] = useState(false);
   const [hideOutOfStockOnline, setHideOutOfStockOnline] = useState(false);
   const [taxInclusive, setTaxInclusive] = useState(true);
+  const [returnPolicyMessage, setReturnPolicyMessage] = useState("");
+  const [exchangeDays, setExchangeDays] = useState(0);
   const [saved, setSaved] = useState(false);
 
   const [shopName, setShopName] = useState("");
@@ -34,6 +36,8 @@ export function SettingsView({ shopId }: { shopId: string }) {
       setAllowCashRefund(data.allowCashRefund);
       setHideOutOfStockOnline(data.hideOutOfStockOnline);
       setTaxInclusive(data.taxInclusive);
+      setReturnPolicyMessage(data.returnPolicyMessage ?? "");
+      setExchangeDays(data.exchangeDays ?? 0);
     }
   }, [data]);
 
@@ -48,7 +52,14 @@ export function SettingsView({ shopId }: { shopId: string }) {
   const save = () => {
     setSaved(false);
     updateSettings.mutate(
-      { shopId, allowCashRefund, hideOutOfStockOnline, taxInclusive },
+      {
+        shopId,
+        allowCashRefund,
+        hideOutOfStockOnline,
+        taxInclusive,
+        returnPolicyMessage,
+        exchangeDays,
+      },
       { onSuccess: () => setSaved(true) },
     );
   };
@@ -202,6 +213,36 @@ export function SettingsView({ shopId }: { shopId: string }) {
           <p className="muted pad">Loading settings…</p>
         ) : (
           <div className="settings-body">
+            <div className="modal-grid">
+              <label className="full">
+                <span>Return / exchange policy message</span>
+                <textarea
+                  rows={2}
+                  value={returnPolicyMessage}
+                  maxLength={500}
+                  placeholder="e.g. Exchanges allowed within 7 days with original bill and tags intact."
+                  onChange={(event) => setReturnPolicyMessage(event.target.value)}
+                />
+              </label>
+              <label>
+                <span>Exchange available within (days)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={365}
+                  value={exchangeDays}
+                  onChange={(event) =>
+                    setExchangeDays(
+                      Math.min(365, Math.max(0, Number(event.target.value) || 0)),
+                    )
+                  }
+                />
+              </label>
+            </div>
+            <p className="muted tiny">
+              Printed on the invoice PDF under "Return & Exchange Policy".
+            </p>
+
             <label className="setting-row">
               <div>
                 <p className="strong">Allow cash refunds on returns</p>

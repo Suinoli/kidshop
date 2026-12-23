@@ -54,6 +54,32 @@ export function buildInvoiceText(sale: PosSale, shopName = "ShopKid"): string {
 export const whatsappUrl = (text: string) =>
   `https://wa.me/?text=${encodeURIComponent(text)}`;
 
+/** Normalise an Indian phone number to the digits wa.me expects. */
+export function whatsAppNumber(phone: string | null | undefined): string {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
+  if (digits.length === 12 && digits.startsWith("91")) return digits;
+  if (digits.length === 13 && digits.startsWith("091")) return digits.slice(1);
+  return digits;
+}
+
+/** Open the customer's WhatsApp chat with the invoice text pre-filled. */
+export function invoiceWhatsAppUrl(
+  sale: PosSale,
+  shopName = "ShopKid",
+): string | null {
+  const number = whatsAppNumber(sale.customerPhone);
+  if (!number) return null;
+  const message = [
+    `Hello ${sale.customerName ?? "there"},`,
+    `Your invoice ${sale.reference} from ${shopName} is ready.`,
+    `Total: ${formatINRExact(sale.total)}`,
+  ].join("\n");
+  return `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
+}
+
 export const emailUrl = (text: string, subject: string) =>
   `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
 

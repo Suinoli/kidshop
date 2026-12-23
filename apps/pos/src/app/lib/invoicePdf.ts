@@ -1,13 +1,37 @@
 import { jsPDF } from "jspdf";
 import { resolveMediaUrl } from "@shopkid/api";
 import type { PosSale } from "@shopkid/schemas";
-import { formatINRExact } from "@shopkid/state";
 
 export interface InvoiceShopProfile {
   name: string;
   address?: string;
   gstin?: string;
   logoUrl?: string | null;
+}
+
+export interface InvoicePolicy {
+  returnPolicyMessage?: string;
+  exchangeDays?: number;
+}
+
+/** jsPDF core fonts cannot encode non-Latin glyphs (₹ turns into null bytes). */
+function pdfText(value: string): string {
+  return value
+    .replace(/₹/g, "Rs ")
+    .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2026/g, "...")
+    .replace(/\u00a0/g, " ")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\x20-\xFF]/g, "");
+}
+
+/** Invoice amounts use plain whole rupees (no currency glyph, commas or dots). */
+function formatPdfMoney(value: number): string {
+  const rounded = Math.round(Number(value) || 0);
+  return rounded < 0 ? `-Rs ${Math.abs(rounded)}` : `Rs ${rounded}`;
 }
 
 type ImageFormat = "PNG" | "JPEG";
@@ -96,6 +120,7 @@ function taxLabelFor(sale: PosSale): string {
 export async function buildInvoicePdf(
   sale: PosSale,
   shop: InvoiceShopProfile | null | undefined,
+  policy?: InvoicePolicy | null,
 ): Promise<jsPDF> {
   const pageWidth = 210;
   const pageHeight = 297;
@@ -103,7 +128,7 @@ export async function buildInvoicePdf(
   const right = pageWidth - margin;
 
   const doc = new jsPDF({ unit: "mm", format: "a4" });
-  const shopName = shop?.name?.trim() || "ShopKid";
+  const shopName = pdfText(shop?.name?.trim() || "ShopKid");
 
   // ---- Brand header -------------------------------------------------------
   let y = margin;
@@ -123,7 +148,7 @@ export async function buildInvoicePdf(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(110, 118, 135);
-  const address = (shop?.address ?? "").trim();
+  const address = pdfText((shop?.address ?? "").trim());
   if (address) {
     const addressLines = doc
       .splitTextToSize(address, logo ? 96 : 118)
@@ -131,7 +156,7 @@ export async function buildInvoicePdf(
     doc.text(addressLines, brandX, brandY);
     brandY += addressLines.length * 4;
   }
-  const gstin = (shop?.gstin ?? "").trim();
+  const gstin = pdfText((shop?.gstin ?? "").trim());
   if (gstin) {
     doc.setFont("helvetica", "bold");
     doc.setTextColor(58, 65, 82);
@@ -156,7 +181,7 @@ export async function buildInvoicePdf(
   y += 7;
 
   // ---- Parties ------------------------------------------------------------
-  const customerName = sale.customerName ?? "Walk-in customer";
+  const customerName = pdfText(sale.customerName ?? "Walk-in customer");
   doc.setFontSize(8);
   doc.setTextColor(110, 118, 135);
   doc.text("BILLED TO", margin, y);
@@ -165,7 +190,7 @@ export async function buildInvoicePdf(
   doc.setTextColor(31, 36, 48);
   doc.setFont("helvetica", "bold");
   doc.text(customerName, margin, y + 5);
-  doc.text(sale.paymentMethod, right, y + 5, { align: "right" });
+  doc.text(pdfText(sale.paymentMethod), right, y + 5, { align: "right" });
   doc.setFont("helvetica", "normal");
   y += 13;
 
@@ -203,7 +228,7 @@ export async function buildInvoicePdf(
 
   doc.setFont("helvetica", "normal");
   for (const line of sale.lines) {
-    const itemText = `${line.productName} · ${line.size}`;
+    const itemText = pdfText(`${line.productName} (${line.size})`);
     const itemLines = doc.splitTextToSize(itemText, 82);
     const rowHeight = Math.max(6, itemLines.length * 4 + 2);
     ensureSpace(rowHeight);
@@ -211,15 +236,15 @@ export async function buildInvoicePdf(
     doc.setTextColor(31, 36, 48);
     doc.text(itemLines, colItem, y);
     doc.text(String(line.qty), colQty, y, { align: "right" });
-    doc.text(formatINRExact(line.unitPrice), colPrice, y, { align: "right" });
+    doc.text(formatPdfMoney(line.unitPrice), colPrice, y, { align: "right" });
     doc.text(
-      line.discount > 0 ? `- ${formatINRExact(line.discount)}` : "-",
+      line.discount > 0 ? `- ${formatPdfMoney(line.discount)}` : "-",
       colDisc,
       y,
       { align: "right" },
     );
     doc.setFont("helvetica", "bold");
-    doc.text(formatINRExact(line.lineTotal), colAmount, y, { align: "right" });
+    doc.text(formatPdfMoney(line.lineTotal), colAmount, y, { align: "right" });
     doc.setFont("helvetica", "normal");
     doc.setDrawColor(231, 229, 224);
     doc.setLineWidth(0.2);
@@ -239,31 +264,31 @@ export async function buildInvoicePdf(
       : "Discount";
 
   const totals: [string, string, boolean?][] = [
-    ["Gross", formatINRExact(gross)],
+    ["Gross", formatPdfMoney(gross)],
     ...(lineDiscount > 0
-      ? ([["Item discounts", `- ${formatINRExact(lineDiscount)}`]] as [
+      ? ([["Item discounts", `- ${formatPdfMoney(lineDiscount)}`]] as [
           string,
           string,
         ][])
       : []),
-    ["Subtotal", formatINRExact(sale.subtotal)],
+    ["Subtotal", formatPdfMoney(sale.subtotal)],
     ...(sale.tagDiscount > 0
       ? ([
           [
             sale.tagDiscounts.length
-              ? `Tag offers (${sale.tagDiscounts.map((o) => o.tagName).join(", ")})`
+              ? pdfText(`Tag offers (${sale.tagDiscounts.map((o) => o.tagName).join(", ")})`)
               : "Tag offers",
-            `- ${formatINRExact(sale.tagDiscount)}`,
+            `- ${formatPdfMoney(sale.tagDiscount)}`,
           ],
         ] as [string, string][])
       : []),
     ...(sale.discount > 0
       ? ([
-          [discountLabel, `- ${formatINRExact(sale.discount)}`],
+          [discountLabel, `- ${formatPdfMoney(sale.discount)}`],
         ] as [string, string][])
       : []),
-    [taxLabelFor(sale), formatINRExact(sale.tax)],
-    ["Total", formatINRExact(sale.total), true],
+    [taxLabelFor(sale), formatPdfMoney(sale.tax)],
+    ["Total", formatPdfMoney(sale.total), true],
   ];
 
   ensureSpace(totals.length * 5 + 6);
@@ -296,10 +321,52 @@ export async function buildInvoicePdf(
       ? sale.payments
       : [{ method: sale.paymentMethod, amount: sale.total }]
   )
-    .map((payment) => `${payment.method} ${formatINRExact(payment.amount)}`)
+    .map((payment) => `${pdfText(payment.method)} ${formatPdfMoney(payment.amount)}`)
     .join(", ");
   doc.text(`Paid via: ${payments}`, margin, y);
-  y += 6;
+  y += 8;
+
+  const policyMessage = pdfText((policy?.returnPolicyMessage ?? "").trim());
+  const exchangeDays = Math.max(0, Math.round(Number(policy?.exchangeDays) || 0));
+  if (policyMessage || exchangeDays > 0) {
+    const policyLines = policyMessage
+      ? doc.splitTextToSize(policyMessage, right - margin).slice(0, 8)
+      : [];
+    const needed = 8 + policyLines.length * 4 + (exchangeDays > 0 ? 5 : 0);
+    if (y + needed > pageHeight - margin - 12) {
+      doc.addPage();
+      y = margin + 6;
+    }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(31, 36, 48);
+    doc.text("Return & Exchange Policy", margin, y);
+    y += 5;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(110, 118, 135);
+    if (policyLines.length) {
+      doc.text(policyLines, margin, y);
+      y += policyLines.length * 4 + 1;
+    }
+    if (exchangeDays > 0) {
+      doc.text(
+        `Exchanges available within ${exchangeDays} day${exchangeDays === 1 ? "" : "s"} of purchase.`,
+        margin,
+        y,
+      );
+      y += 5;
+    }
+    y += 3;
+  }
+
+  if (y + 6 > pageHeight - margin - 8) {
+    doc.addPage();
+    y = margin + 6;
+  }
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(110, 118, 135);
   doc.text(`Thank you for shopping with ${shopName}.`, pageWidth / 2, y, {
     align: "center",
   });
@@ -315,16 +382,18 @@ export async function buildInvoicePdf(
 export async function downloadInvoicePdf(
   sale: PosSale,
   shop: InvoiceShopProfile | null | undefined,
+  policy?: InvoicePolicy | null,
 ): Promise<void> {
-  const doc = await buildInvoicePdf(sale, shop);
+  const doc = await buildInvoicePdf(sale, shop, policy);
   doc.save(`Invoice-${sale.reference}.pdf`);
 }
 
 export async function shareInvoicePdf(
   sale: PosSale,
   shop: InvoiceShopProfile | null | undefined,
+  policy?: InvoicePolicy | null,
 ): Promise<"shared" | "downloaded"> {
-  const doc = await buildInvoicePdf(sale, shop);
+  const doc = await buildInvoicePdf(sale, shop, policy);
   const filename = `Invoice-${sale.reference}.pdf`;
   const blob = doc.output("blob");
   const file = new File([blob], filename, { type: "application/pdf" });
@@ -346,6 +415,6 @@ export async function shareInvoicePdf(
       // Fall through to download when the native share fails.
     }
   }
-  await downloadInvoicePdf(sale, shop);
+  await downloadInvoicePdf(sale, shop, policy);
   return "downloaded";
 }
