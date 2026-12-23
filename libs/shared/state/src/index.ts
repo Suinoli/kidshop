@@ -89,7 +89,7 @@ export const useCartStore = create<CartState>((set) => ({
   customerId: null,
   customerName: null,
   discount: 0,
-  discountType: "fixed",
+  discountType: "percentage",
 
   setShop: (shopId) =>
     set((state) =>
@@ -101,7 +101,7 @@ export const useCartStore = create<CartState>((set) => ({
             customerId: null,
             customerName: null,
             discount: 0,
-            discountType: "fixed",
+            discountType: "percentage",
           },
     ),
 
@@ -140,7 +140,7 @@ export const useCartStore = create<CartState>((set) => ({
             tags: product.tags ?? [],
             stock: variantStock,
             shopId: product.shopId,
-            discountType: "fixed" as DiscountType,
+            discountType: "percentage" as DiscountType,
             discountValue: 0,
           },
         ],
@@ -166,7 +166,7 @@ export const useCartStore = create<CartState>((set) => ({
             stock: Math.max(1, qty),
             shopId: state.shopId ?? "",
             custom: true,
-            discountType: "fixed" as DiscountType,
+            discountType: "percentage" as DiscountType,
             discountValue: 0,
           },
         ],
@@ -226,7 +226,7 @@ export const useCartStore = create<CartState>((set) => ({
       customerId: null,
       customerName: null,
       discount: 0,
-      discountType: "fixed",
+      discountType: "percentage",
     }),
 }));
 
@@ -326,7 +326,7 @@ export function computeTagDiscounts(
 export function cartTotals(
   lines: CartLine[],
   discountValue: number,
-  discountType: DiscountType = "fixed",
+  discountType: DiscountType = "percentage",
   taxInclusive = true,
   tagDiscount = 0,
 ) {

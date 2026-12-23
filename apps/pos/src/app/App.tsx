@@ -41,6 +41,13 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("billing");
+  const [navCollapsed, setNavCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("shopkid-nav-collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const { data: shops } = useShops();
   const session = useAuthStore((s) => s.session);
   const locked = useAuthStore((s) => s.locked);
@@ -75,6 +82,18 @@ export default function App() {
     if (tab === "products" && !canManageProducts) setTab("billing");
     if (tab === "settings" && !canManageSettings) setTab("billing");
   }, [tab, canViewSales, canManagePurchases, canManageProducts, canManageSettings]);
+
+  const toggleNav = () => {
+    setNavCollapsed((previous) => {
+      const next = !previous;
+      try {
+        localStorage.setItem("shopkid-nav-collapsed", next ? "1" : "0");
+      } catch {
+        // ignore storage failures
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     const onUnauthorized = () => clear();
@@ -123,8 +142,23 @@ export default function App() {
       </header>
 
       <div className="app-body">
-        <nav className="sidebar" aria-label="Sections">
-          <p className="sidebar-label">Workspace</p>
+        <nav
+          className={`sidebar ${navCollapsed ? "collapsed" : ""}`}
+          aria-label="Sections"
+        >
+          <div className="sidebar-head">
+            <p className="sidebar-label">Workspace</p>
+            <button
+              className="sidebar-toggle"
+              type="button"
+              onClick={toggleNav}
+              title={navCollapsed ? "Expand navigation" : "Collapse navigation"}
+              aria-label={navCollapsed ? "Expand navigation" : "Collapse navigation"}
+              aria-expanded={!navCollapsed}
+            >
+              {navCollapsed ? "»" : "«"}
+            </button>
+          </div>
           {TABS.filter(
             (t) =>
               (t.key !== "sales" || canViewSales) &&
@@ -136,8 +170,10 @@ export default function App() {
               key={t.key}
               className={`nav-item ${tab === t.key ? "active" : ""}`}
               onClick={() => setTab(t.key)}
+              title={navCollapsed ? t.label : undefined}
             >
-              <span aria-hidden>{t.icon}</span> {t.label}
+              <span aria-hidden>{t.icon}</span>{" "}
+              <span className="nav-label">{t.label}</span>
             </button>
           ))}
         </nav>

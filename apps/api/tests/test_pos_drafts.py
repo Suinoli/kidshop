@@ -1,7 +1,10 @@
 from decimal import Decimal
 
-from app.models import Customer, Employee, Product, ProductVariant
-from app.routers.pos_sales import create_pos_sale, update_pos_sale
+import pytest
+from fastapi import HTTPException
+
+from app.models import Customer, Employee, PosSale, Product, ProductVariant
+from app.routers.pos_sales import create_pos_sale, delete_pos_sale, update_pos_sale
 from app.schemas import PosSaleCreate
 
 
@@ -80,3 +83,32 @@ def test_draft_then_complete_applies_stock_and_customer_stats(db):
     assert product.variants[0].stock == 3
     assert customer.orders == 1
     assert float(customer.total_spend) == float(completed.total)
+
+
+def test_delete_draft_only_allows_drafts(db):
+    employee = _employee(db)
+    product = _product(db)
+
+    draft = create_pos_sale(
+        PosSaleCreate(
+            status="draft",
+            items=[{"product_id": product.id, "size": "One Size", "qty": 1}],
+        ),
+        db=db,
+        employee=employee,
+    )
+    delete_pos_sale(draft.id, db=db, employee=employee)
+    assert db.get(PosSale, draft.id) is None
+
+    completed = create_pos_sale(
+        PosSaleCreate(
+            status="completed",
+            items=[{"product_id": product.id, "size": "One Size", "qty": 1}],
+        ),
+        db=db,
+        employee=employee,
+    )
+    with pytest.raises(HTTPException) as blocked:
+        delete_pos_sale(completed.id, db=db, employee=employee)
+    assert blocked.value.status_code == 400
+    assert db.get(PosSale, completed.id) is not None

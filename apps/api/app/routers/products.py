@@ -13,6 +13,8 @@ from app.models import (
     Tag,
 )
 from app.schemas import (
+    BulkDeleteIn,
+    BulkDeleteOut,
     BulkTagIn,
     BulkTagOut,
     ProductCreate,
@@ -60,9 +62,20 @@ def list_products(
 ):
     conditions = [Product.shop_id == shop_id, Product.is_not_for_sale.is_(False)]
     if q:
-        conditions.append(
-            or_(Product.name.ilike(f"%{q}%"), Product.category.ilike(f"%{q}%"))
-        )
+        term = f"%{q}%"
+        search_conditions = [
+            Product.name.ilike(term),
+            Product.category.ilike(term),
+            Product.variants.any(
+                or_(
+                    ProductVariant.sku.ilike(term),
+                    ProductVariant.barcode.ilike(term),
+                )
+            ),
+        ]
+        if q.strip().isdigit():
+            search_conditions.append(Product.id == int(q.strip()))
+        conditions.append(or_(*search_conditions))
     if online_only:
         conditions.append(Product.is_online.is_(True))
 
@@ -153,13 +166,20 @@ def get_product_by_barcode(
     shop_id: str = Query("s1"),
     db: Session = Depends(get_db),
 ):
+    code = barcode.strip()
+    matches = [
+        ProductVariant.barcode == code,
+        ProductVariant.sku == code,
+    ]
+    if code.isdigit():
+        matches.append(Product.id == int(code))
     product = db.scalar(
         select(Product)
         .join(ProductVariant, ProductVariant.product_id == Product.id)
         .where(
             Product.shop_id == shop_id,
             Product.is_not_for_sale.is_(False),
-            ProductVariant.barcode == barcode,
+            or_(*matches),
         )
         .options(
             selectinload(Product.variants),
@@ -219,6 +239,64 @@ def bulk_tag_products(
 
     db.commit()
     return BulkTagOut(tag=tag.name, updated=updated, total=len(products))
+
+
+@router.post("/bulk-delete", response_model=BulkDeleteOut)
+def bulk_delete_products(
+    payload: BulkDeleteIn,
+    db: Session = Depends(get_db),
+    employee=Depends(require_permission("products.manage")),
+):
+    """Remove selected products from the catalogue (past sales are preserved)."""
+    wanted = list(dict.fromkeys(payload.product_ids))
+    products = list(
+        db.scalars(
+            select(Product).where(
+                Product.id.in_(wanted),
+                Product.shop_id == employee.shop_id,
+                Product.is_not_for_sale.is_(False),
+            )
+        )
+    )
+    for product in products:
+        product.is_not_for_sale = True
+    if products:
+        record_audit(
+            db,
+            action="product.delete",
+            entity_type="product",
+            entity_id=",".join(str(product.id) for product in products),
+            actor_id=employee.id,
+            shop_id=employee.shop_id,
+            after={"product_ids": [product.id for product in products]},
+        )
+    db.commit()
+    return BulkDeleteOut(deleted=len(products), total=len(wanted))
+
+
+@router.delete("/{product_id}", status_code=204)
+def delete_product(
+    product_id: int,
+    db: Session = Depends(get_db),
+    employee=Depends(require_permission("products.manage")),
+):
+    """Remove a product from the catalogue (past sales are preserved)."""
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    ensure_shop_access(employee, product.shop_id)
+    product.is_not_for_sale = True
+    record_audit(
+        db,
+        action="product.delete",
+        entity_type="product",
+        entity_id=str(product.id),
+        actor_id=employee.id,
+        shop_id=product.shop_id,
+        after={"product_ids": [product.id]},
+    )
+    db.commit()
+    return None
 
 
 @router.get("/{product_id}", response_model=ProductOut)

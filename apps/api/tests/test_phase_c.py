@@ -9,6 +9,7 @@ from app.models import ChannelListing, Employee
 from app.routers import catalog as catalog_api
 from app.routers import products as products_api
 from app.schemas import (
+    BulkDeleteIn,
     ChannelListingIn,
     ModerationActionIn,
     ProductCreate,
@@ -164,3 +165,71 @@ def test_export_returns_csv(db):
     products_api.create_product(_payload(), db=db, employee=admin)
     response = catalog_api.export_products(db=db, employee=admin)
     assert response.media_type == "text/csv"
+
+
+def test_product_search_matches_sku_barcode_and_id(db):
+    admin = _admin()
+    tee = products_api.create_product(
+        _payload(
+            name="Search Tee",
+            variants=[
+                VariantInput(
+                    size="2-3Y",
+                    sku="SKU-SEARCH-9",
+                    barcode="8901234567890",
+                    unit_price=499,
+                    stock=5,
+                )
+            ],
+        ),
+        db=db,
+        employee=admin,
+    )
+    by_sku = products_api.list_products(shop_id="s1", q="SKU-SEARCH-9", limit=50, offset=0, db=db)
+    by_barcode = products_api.list_products(
+        shop_id="s1", q="8901234567890", limit=50, offset=0, db=db
+    )
+    by_id = products_api.list_products(
+        shop_id="s1", q=str(tee.id), limit=50, offset=0, db=db
+    )
+    assert [item.id for item in by_sku.items] == [tee.id]
+    assert [item.id for item in by_barcode.items] == [tee.id]
+    assert tee.id in [item.id for item in by_id.items]
+
+    assert products_api.get_product_by_barcode("SKU-SEARCH-9", shop_id="s1", db=db).id == tee.id
+    assert (
+        products_api.get_product_by_barcode("8901234567890", shop_id="s1", db=db).id
+        == tee.id
+    )
+
+
+def test_delete_single_and_bulk_products_hide_from_catalogue(db):
+    admin = _admin()
+    first = products_api.create_product(
+        _payload(name="Delete One", variants=[VariantInput(size="One Size", sku="DEL-1")]),
+        db=db,
+        employee=admin,
+    )
+    second = products_api.create_product(
+        _payload(name="Delete Two", variants=[VariantInput(size="One Size", sku="DEL-2")]),
+        db=db,
+        employee=admin,
+    )
+    third = products_api.create_product(
+        _payload(name="Delete Three", variants=[VariantInput(size="One Size", sku="DEL-3")]),
+        db=db,
+        employee=admin,
+    )
+
+    products_api.delete_product(first.id, db=db, employee=admin)
+    result = products_api.bulk_delete_products(
+        BulkDeleteIn(product_ids=[second.id, third.id]), db=db, employee=admin
+    )
+    assert result.deleted == 2
+    assert result.total == 2
+
+    remaining = products_api.list_products(
+        shop_id="s1", q="Delete", limit=50, offset=0, db=db
+    )
+    assert remaining.total == 0
+    assert db.get(type(first), first.id).is_not_for_sale is True

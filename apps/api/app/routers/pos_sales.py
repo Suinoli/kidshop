@@ -587,6 +587,27 @@ def update_pos_sale(
     )
 
 
+@router.delete("/{sale_id}", status_code=204)
+def delete_pos_sale(
+    sale_id: int,
+    db: Session = Depends(get_db),
+    employee: Employee = Depends(get_current_employee),
+):
+    """Delete a draft bill. Completed sales keep their stock/customer history."""
+    sale = db.get(PosSale, sale_id)
+    if sale is None:
+        raise HTTPException(status_code=404, detail="Sale not found")
+    if sale.shop_id != employee.shop_id:
+        raise HTTPException(status_code=403, detail="Cross-shop access denied")
+    if (sale.status or "completed") != "draft":
+        raise HTTPException(
+            status_code=400, detail="Only draft bills can be deleted"
+        )
+    db.delete(sale)
+    db.commit()
+    return None
+
+
 @router.get("", response_model=PosSalePage)
 def list_pos_sales(
     shop_id: str = Query("s1"),

@@ -29,6 +29,7 @@ function offerLabel(offer: AppliedTagOffer): string {
   }
   return `Buy ${offer.minQty ?? 1}+ get ${offer.percent ?? 0}% off (${offer.tagName})`;
 }
+import { invoiceWhatsAppUrl } from "../lib/invoice";
 import { downloadInvoicePdf, shareInvoicePdf } from "../lib/invoicePdf";
 
 function ProductCard({ product }: { product: Product }) {
@@ -111,10 +112,10 @@ export function BillingView({ shopId }: { shopId: string }) {
   const removeLine = useCartStore((s) => s.removeLine);
   const clear = useCartStore((s) => s.clear);
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
-  const [payMethod, setPayMethod] = useState("Cash");
+  const [payMethod, setPayMethod] = useState("UPI");
   const [splitPayments, setSplitPayments] = useState<Record<string, string>>({
-    Cash: "",
     UPI: "",
+    Cash: "",
     Card: "",
   });
   const [lastSale, setLastSale] = useState<PosSale | null>(null);
@@ -165,10 +166,15 @@ export function BillingView({ shopId }: { shopId: string }) {
   const splitRemaining = Math.round((totals.total - splitTotal) * 100) / 100;
   const [pdfNotice, setPdfNotice] = useState("");
 
+  const invoicePolicy = {
+    returnPolicyMessage: posSettings?.returnPolicyMessage,
+    exchangeDays: posSettings?.exchangeDays,
+  };
+
   const handleSharePdf = async (sale: PosSale) => {
     setPdfNotice("");
     try {
-      const result = await shareInvoicePdf(sale, shop);
+      const result = await shareInvoicePdf(sale, shop, invoicePolicy);
       if (result === "downloaded") {
         setPdfNotice(
           `Invoice ${sale.reference} PDF downloaded — attach it to share.`,
@@ -182,36 +188,59 @@ export function BillingView({ shopId }: { shopId: string }) {
   const handleDownloadPdf = async (sale: PosSale) => {
     setPdfNotice("");
     try {
-      await downloadInvoicePdf(sale, shop);
+      await downloadInvoicePdf(sale, shop, invoicePolicy);
       setPdfNotice(`Invoice ${sale.reference} PDF downloaded.`);
     } catch (error) {
       setPdfNotice((error as Error).message);
     }
   };
 
+  const addScannedProduct = (product: Product, code: string) => {
+    const needle = code.toLowerCase();
+    const variant =
+      product.variants.find(
+        (v) =>
+          v.barcode?.toLowerCase() === needle || v.sku?.toLowerCase() === needle,
+      ) ??
+      product.variants.find((v) => v.stock > 0) ??
+      product.variants[0];
+    if (!variant) {
+      setScanStatus("No variant found for this code");
+      return;
+    }
+    addItem(product, variant.size);
+    setScanStatus(
+      variant.stock <= 0
+        ? `Added ${product.name} · ${variant.size} (out of stock)`
+        : `Added ${product.name} · ${variant.size}`,
+    );
+    setSearch("");
+    setPage(1);
+  };
+
   const handleScan = async (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter") return;
     const code = search.trim();
-    if (!/^[\w-]{6,}$/.test(code)) return;
+    if (!code) return;
     event.preventDefault();
+    // Match code/SKU/barcode/ID from the visible results before hitting the API.
+    const localMatch =
+      products.find((p) => p.id === code) ??
+      products.find((p) =>
+        p.variants.some(
+          (v) =>
+            v.barcode?.toLowerCase() === code.toLowerCase() ||
+            v.sku?.toLowerCase() === code.toLowerCase(),
+        ),
+      );
+    if (localMatch) {
+      addScannedProduct(localMatch, code);
+      return;
+    }
+    if (!/^[\w-]{6,}$/.test(code)) return;
     try {
       const product = await fetchProductByBarcode(shopId, code);
-      const variant =
-        product.variants.find((v) => v.barcode === code) ??
-        product.variants.find((v) => v.stock > 0) ??
-        product.variants[0];
-      if (!variant) {
-        setScanStatus("No variant found for this barcode");
-        return;
-      }
-      addItem(product, variant.size);
-      setScanStatus(
-        variant.stock <= 0
-          ? `Added ${product.name} · ${variant.size} (out of stock)`
-          : `Added ${product.name} · ${variant.size}`,
-      );
-      setSearch("");
-      setPage(1);
+      addScannedProduct(product, code);
     } catch (error) {
       setScanStatus(error instanceof Error ? error.message : "Barcode not found");
       // Not in the catalogue — offer to add it as a free-text line.
@@ -322,7 +351,8 @@ export function BillingView({ shopId }: { shopId: string }) {
       {
         onSuccess: (sale) => {
           setLastSale(sale);
-          setSplitPayments({ Cash: "", UPI: "", Card: "" });
+          setSplitPayments({ UPI: "", Cash: "", Card: "" });
+          setPayMethod("UPI");
           setMessage({
             kind: "success",
             text: isDraft
@@ -370,7 +400,7 @@ export function BillingView({ shopId }: { shopId: string }) {
           <div className="panel-head-actions">
             <input
               className="search catalog-search"
-              placeholder="Search or scan barcode…"
+              placeholder="Search name, category, SKU, code or barcode…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={handleScan}
@@ -747,7 +777,7 @@ export function BillingView({ shopId }: { shopId: string }) {
           </label>
         </div>
         <div className="pay-methods">
-          {["Cash", "UPI", "Card", "Split"].map((method) => (
+          {["UPI", "Cash", "Card", "Split"].map((method) => (
             <button
               key={method}
               className={`pay ${payMethod === method ? "active" : ""}`}
@@ -759,7 +789,7 @@ export function BillingView({ shopId }: { shopId: string }) {
         </div>
         {isSplit && (
           <div className="split-payments">
-            {["Cash", "UPI", "Card"].map((method) => (
+            {["UPI", "Cash", "Card"].map((method) => (
               <label key={method}>
                 <span>{method}</span>
                 <input
@@ -824,6 +854,16 @@ export function BillingView({ shopId }: { shopId: string }) {
             >
               Download PDF
             </button>
+            {invoiceWhatsAppUrl(lastSale, shopName) && (
+              <a
+                className="btn tiny"
+                href={invoiceWhatsAppUrl(lastSale, shopName) ?? undefined}
+                target="_blank"
+                rel="noreferrer"
+              >
+                WhatsApp
+              </a>
+            )}
           </div>
         )}
         {pdfNotice && <p className="notice success">{pdfNotice}</p>}

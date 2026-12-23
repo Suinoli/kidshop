@@ -822,6 +822,10 @@ class PosSale(Base, TimestampMixin):
         return self.customer.name if self.customer else None
 
     @property
+    def customer_phone(self) -> str | None:
+        return self.customer.phone if self.customer else None
+
+    @property
     def sold_by_name(self) -> str | None:
         return self.sold_by.name if self.sold_by else None
 
@@ -944,6 +948,10 @@ class PosSetting(Base, TimestampMixin):
     # extracted from the product's tax rate. When false, tax is added on top of
     # the price (tax-exclusive).
     tax_inclusive: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Customer-facing return/exchange policy printed on invoice PDFs.
+    return_policy_message: Mapped[str] = mapped_column(String(500), default="")
+    # Number of days after purchase during which an exchange is allowed.
+    exchange_days: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class PosReturn(Base, TimestampMixin):

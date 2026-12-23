@@ -27,6 +27,7 @@ export const ProductVariantSchema = z.object({
   size: z.string(),
   stock: z.number().int().nonnegative(),
   barcode: z.string().nullable().optional(),
+  sku: z.string().nullable().optional(),
   mrp: z.number().nonnegative().optional(),
 });
 export type ProductVariant = z.infer<typeof ProductVariantSchema>;
@@ -664,6 +665,7 @@ export const PosSaleSchema = z.object({
   shopId: z.string(),
   customerId: z.string().nullable().optional(),
   customerName: z.string().nullable().optional(),
+  customerPhone: z.string().nullable().optional(),
   itemsCount: z.number().int().nonnegative(),
   subtotal: z.number(),
   discount: z.number(),

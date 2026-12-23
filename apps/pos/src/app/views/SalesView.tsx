@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   resolveMediaUrl,
+  useDeletePosSale,
   useImportSales,
   usePosSales,
   usePosSettings,
@@ -11,6 +12,7 @@ import {
 import type { ImportReport } from "@shopkid/api";
 import type { PosSale } from "@shopkid/schemas";
 import { formatINR, formatINRExact } from "@shopkid/state";
+import { invoiceWhatsAppUrl } from "../lib/invoice";
 import { downloadInvoicePdf, shareInvoicePdf } from "../lib/invoicePdf";
 import { ReturnModal } from "./ReturnModal";
 import { ReturnsPanel } from "./ReturnsPanel";
@@ -155,7 +157,28 @@ export function SalesView({ shopId }: { shopId: string }) {
   const pageItems = rows.reduce((sum, sale) => sum + sale.itemsCount, 0);
 
   const updateSale = useUpdatePosSale();
+  const deleteSale = useDeletePosSale();
   const updateGoogleReview = useUpdateGoogleReview();
+  const invoicePolicy = {
+    returnPolicyMessage: posSettings?.returnPolicyMessage,
+    exchangeDays: posSettings?.exchangeDays,
+  };
+
+  const handleDeleteDraft = (sale: PosSale): boolean => {
+    setActionError("");
+    if (
+      !window.confirm(
+        `Delete draft ${sale.reference}? This cannot be undone.`,
+      )
+    ) {
+      return false;
+    }
+    deleteSale.mutate(
+      { saleId: sale.id, shopId },
+      { onError: (error) => setActionError(error.message) },
+    );
+    return true;
+  };
 
   const toggleGoogleReview = (sale: PosSale) => {
     setActionError("");
@@ -170,7 +193,7 @@ export function SalesView({ shopId }: { shopId: string }) {
   const [draftDate, setDraftDate] = useState("");
   const [draftNote, setDraftNote] = useState("");
   const [draftDiscountType, setDraftDiscountType] = useState<"fixed" | "percentage">(
-    "fixed",
+    "percentage",
   );
   const [draftDiscountValue, setDraftDiscountValue] = useState(0);
   const [editError, setEditError] = useState("");
@@ -187,7 +210,7 @@ export function SalesView({ shopId }: { shopId: string }) {
     setActionError("");
     setPdfNotice("");
     try {
-      const result = await shareInvoicePdf(sale, shop);
+      const result = await shareInvoicePdf(sale, shop, invoicePolicy);
       if (result === "downloaded") {
         setPdfNotice(
           `Invoice ${sale.reference} PDF downloaded — attach it to share.`,
@@ -202,7 +225,7 @@ export function SalesView({ shopId }: { shopId: string }) {
     setActionError("");
     setPdfNotice("");
     try {
-      await downloadInvoicePdf(sale, shop);
+      await downloadInvoicePdf(sale, shop, invoicePolicy);
       setPdfNotice(`Invoice ${sale.reference} PDF downloaded.`);
     } catch (error) {
       setActionError((error as Error).message);
@@ -226,7 +249,7 @@ export function SalesView({ shopId }: { shopId: string }) {
     setDraftLines(
       sale.lines.map((line) => ({
         productId: line.productId ?? undefined,
-        productName: line.productId ? undefined : line.productName,
+        productName: line.productName,
         size: line.size,
         qty: line.qty,
         unitPrice: line.unitPrice,
@@ -504,18 +527,38 @@ export function SalesView({ shopId }: { shopId: string }) {
                         >
                           Download
                         </button>
+                        {invoiceWhatsAppUrl(sale, shopName) && (
+                          <a
+                            className="btn tiny"
+                            href={invoiceWhatsAppUrl(sale, shopName) ?? undefined}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            WhatsApp
+                          </a>
+                        )}
                       </div>
                     </td>
                     <td>
                       <div className="row-actions compact">
                         {sale.status === "draft" && (
-                          <button
-                            className="btn tiny primary"
-                            disabled={updateSale.isPending}
-                            onClick={() => completeDraft(sale)}
-                          >
-                            Complete
-                          </button>
+                          <>
+                            <button
+                              className="btn tiny primary"
+                              disabled={updateSale.isPending}
+                              onClick={() => completeDraft(sale)}
+                            >
+                              Complete
+                            </button>
+                            <button
+                              className="btn tiny danger"
+                              type="button"
+                              disabled={deleteSale.isPending}
+                              onClick={() => handleDeleteDraft(sale)}
+                            >
+                              Delete
+                            </button>
+                          </>
                         )}
                         <button className="btn tiny" onClick={() => openEditor(sale)}>
                           Edit
@@ -745,6 +788,16 @@ export function SalesView({ shopId }: { shopId: string }) {
                 >
                   Download PDF
                 </button>
+                {invoiceWhatsAppUrl(viewingSale, shopName) && (
+                  <a
+                    className="btn tiny"
+                    href={invoiceWhatsAppUrl(viewingSale, shopName) ?? undefined}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    WhatsApp
+                  </a>
+                )}
                 <button className="btn tiny" onClick={printInvoice}>
                   Print
                 </button>
@@ -1112,6 +1165,18 @@ export function SalesView({ shopId }: { shopId: string }) {
               >
                 {updateSale.isPending ? "Saving…" : "Save changes"}
               </button>
+              {editingSale.status === "draft" && (
+                <button
+                  className="btn danger"
+                  type="button"
+                  disabled={deleteSale.isPending}
+                  onClick={() => {
+                    if (handleDeleteDraft(editingSale)) setEditingSale(null);
+                  }}
+                >
+                  Delete draft
+                </button>
+              )}
               <button
                 className="btn"
                 type="button"
