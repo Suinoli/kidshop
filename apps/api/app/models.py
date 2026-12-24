@@ -103,8 +103,7 @@ class Product(Base, TimestampMixin):
     purchase_price: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=Decimal("0")
     )
-    # POS-only by default; sellers opt products into the storefront explicitly.
-    is_online: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_online: Mapped[bool] = mapped_column(Boolean, default=True)
     is_not_for_sale: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(24), default="active")
     legacy_product_name: Mapped[str | None] = mapped_column(String(255), nullable=True)

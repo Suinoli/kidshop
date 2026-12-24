@@ -116,7 +116,8 @@ def import_products(
             product.tax_percent = to_decimal(row.get("Tax"))
             product.discount_percent = to_decimal(row.get("Discount"))
             product.purchase_price = to_decimal(row.get("Purchase Unit Price"))
-            product.is_online = clean(row.get("Show Online")) == "1"
+            show_online = clean(row.get("Show Online"))
+            product.is_online = not show_online or show_online == "1"
             product.is_not_for_sale = clean(row.get("Not For Sale")) == "1"
 
             size = (clean(row.get("Variant")) or "One Size")[:60]
