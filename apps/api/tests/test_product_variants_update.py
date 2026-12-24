@@ -90,17 +90,17 @@ def test_update_product_edits_existing_and_adds_variant(db):
     assert variants["6Y"].stock == 2
 
 
-def test_new_product_is_pos_only_by_default(db):
+def test_new_product_is_online_by_default(db):
     employee = _employee(db)
     created = create_product(
         ProductCreate(
-            name="POS Only Tee",
+            name="Online Tee",
             variants=[VariantInput(size="4Y", stock=2, unit_price=100, mrp=120)],
         ),
         db=db,
         employee=employee,
     )
-    assert created.is_online is False
+    assert created.is_online is True
 
 
 def test_inline_mrp_update_propagates_to_inheriting_variants(db):

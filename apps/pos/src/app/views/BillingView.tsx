@@ -123,7 +123,6 @@ export function BillingView({ shopId }: { shopId: string }) {
   const [addingCustomer, setAddingCustomer] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState("");
   const [customerError, setCustomerError] = useState("");
-  const [showCustomItem, setShowCustomItem] = useState(false);
   const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
   const [customError, setCustomError] = useState("");
@@ -237,15 +236,12 @@ export function BillingView({ shopId }: { shopId: string }) {
       addScannedProduct(localMatch, code);
       return;
     }
-    if (!/^[\w-]{6,}$/.test(code)) return;
     try {
       const product = await fetchProductByBarcode(shopId, code);
       addScannedProduct(product, code);
     } catch (error) {
       setScanStatus(error instanceof Error ? error.message : "Barcode not found");
-      // Not in the catalogue — offer to add it as a free-text line.
-      setCustomName(search.trim());
-      setShowCustomItem(true);
+      setCustomName(code);
     }
   };
 
@@ -260,10 +256,11 @@ export function BillingView({ shopId }: { shopId: string }) {
       return;
     }
     addCustomItem(customName, price);
+    setScanStatus("");
+    setSearch("");
     setCustomName("");
     setCustomPrice("");
     setCustomError("");
-    setShowCustomItem(false);
   };
 
   const createNewCustomer = () => {
@@ -396,7 +393,6 @@ export function BillingView({ shopId }: { shopId: string }) {
     <div className="billing-grid">
       <section className="panel catalog-panel">
         <div className="panel-head">
-          <h2>Products · {shopId.toUpperCase()}</h2>
           <div className="panel-head-actions">
             <input
               className="search catalog-search"
@@ -405,47 +401,26 @@ export function BillingView({ shopId }: { shopId: string }) {
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={handleScan}
             />
-            <button
-              className="btn tiny"
-              type="button"
-              onClick={() => {
-                setShowCustomItem((open) => !open);
-                setCustomError("");
-              }}
-            >
-              + Custom item
-            </button>
           </div>
         </div>
-        {showCustomItem && (
-          <div className="custom-item-form">
-            <input
-              placeholder="Item name"
-              value={customName}
-              onChange={(e) => setCustomName(e.target.value)}
-            />
-            <input
-              type="number"
-              min={0}
-              placeholder="Price ₹"
-              value={customPrice}
-              onChange={(e) => setCustomPrice(e.target.value)}
-            />
-            <button className="btn tiny primary" type="button" onClick={addCustomLine}>
-              Add
-            </button>
-            <button
-              className="btn tiny"
-              type="button"
-              onClick={() => {
-                setShowCustomItem(false);
-                setCustomError("");
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        )}
+        <div className="custom-item-form">
+          <strong>Custom item</strong>
+          <input
+            placeholder="Item name or barcode"
+            value={customName}
+            onChange={(e) => setCustomName(e.target.value)}
+          />
+          <input
+            type="number"
+            min={0}
+            placeholder="Price ₹"
+            value={customPrice}
+            onChange={(e) => setCustomPrice(e.target.value)}
+          />
+          <button className="btn tiny primary" type="button" onClick={addCustomLine}>
+            Add
+          </button>
+        </div>
         {customError && <p className="notice error">{customError}</p>}
         {scanStatus && (
           <p className={`notice ${scanStatus.startsWith("Added") ? "success" : "error"}`}>

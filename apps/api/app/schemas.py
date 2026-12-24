@@ -1332,8 +1332,7 @@ class ProductCreate(BaseModel):
     mrp: float | None = None
     price_with_tax: float = 0
     tax_percent: float = 0
-    # POS-only by default; sellers explicitly opt into online selling.
-    is_online: bool = False
+    is_online: bool = True
     is_not_for_sale: bool = False
     brand: Annotated[str, StringConstraints(max_length=120)] = ""
     color: Annotated[str, StringConstraints(max_length=64)] = ""

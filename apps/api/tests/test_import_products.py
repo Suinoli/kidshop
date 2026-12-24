@@ -38,6 +38,9 @@ def test_products_are_grouped_and_variants_normalised(db):
     assert blue.tax_percent == Decimal("5")
     assert blue.is_online is True
 
+    red = db.scalar(select(Product).where(Product.name == "Red Dress"))
+    assert red.is_online is False
+
     variants = {v.size: v for v in blue.variants}
     assert set(variants) == {"8 year", "10 year", "One Size"}
     # negative qty is clamped to 0 but preserved as raw_qty
@@ -45,6 +48,18 @@ def test_products_are_grouped_and_variants_normalised(db):
     assert variants["One Size"].raw_qty == -1
     assert variants["8 year"].stock == 5
     assert variants["8 year"].barcode == "BAR001"
+
+
+def test_import_defaults_products_online_when_column_is_missing(db):
+    report = import_products(
+        db,
+        "Product,Variant,Unit Price\nOnline Tee,4 year,100\n",
+        "s1",
+    )
+
+    assert report.details["products_created"] == 1
+    product = db.scalar(select(Product).where(Product.name == "Online Tee"))
+    assert product.is_online is True
 
 
 def test_reimport_is_idempotent(db):
