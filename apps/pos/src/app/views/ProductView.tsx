@@ -601,6 +601,7 @@ export function ProductView({ shopId }: { shopId: string }) {
         current
           ? {
               ...current,
+              isOnline: kind === "gallery" ? true : current.isOnline,
               images: [
                 ...current.images,
                 ...assets.map((asset) => ({
@@ -1658,8 +1659,8 @@ export function ProductView({ shopId }: { shopId: string }) {
             </div>
 
             <p className="muted tiny">
-              Products are <strong>POS only</strong> by default. Tick "Available online"
-              to publish this product on the storefront.
+              New products are available online by default. Storefront publication still
+              requires approval, a product image, and a size or age range.
             </p>
             <div className="product-toggles">
               <label className="check">
